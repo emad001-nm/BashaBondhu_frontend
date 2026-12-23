@@ -11,10 +11,27 @@ api.interceptors.request.use((config) => {
   return config
 })
 
-api.interceptors.response.use((response) => response, (error) => {
+api.interceptors.response.use((response) => response, async (error) => {
   if (axios.isAxiosError(error) && error.response?.status === 401) {
-    sessionStorage.removeItem('bb_access_token')
-    if (window.location.pathname.startsWith('/admin') && window.location.pathname !== '/admin/login') {
+    const requestUrl = error.config?.url ?? ''
+    const isAdminPage = window.location.pathname.startsWith('/admin') && window.location.pathname !== '/admin/login'
+    if (!isAdminPage || requestUrl.includes('/auth/me')) {
+      sessionStorage.removeItem('bb_access_token')
+      if (isAdminPage) window.location.replace('/admin/login')
+      return Promise.reject(error)
+    }
+
+    // A module endpoint can reject independently. Only end the admin session
+    // after the same bearer token also fails the authenticated account check.
+    const token = sessionStorage.getItem('bb_access_token')
+    if (!token) {
+      window.location.replace('/admin/login')
+      return Promise.reject(error)
+    }
+    try {
+      await axios.get(`${api.defaults.baseURL}/auth/me`, { headers: { Authorization: `Bearer ${token}` } })
+    } catch {
+      sessionStorage.removeItem('bb_access_token')
       window.location.replace('/admin/login')
     }
   }
@@ -108,4 +125,26 @@ export interface AuditRecord {
   newValue: string | null
   remoteAddress: string | null
   occurredAt: string
+}
+
+export type ManagerRegion = 'BARISHAL' | 'CHATTOGRAM' | 'DHAKA' | 'KHULNA' | 'MYMENSINGH' | 'RAJSHAHI' | 'RANGPUR' | 'SYLHET'
+export type ManagerPermission = 'BOOKINGS_VIEW' | 'BOOKINGS_MANAGE' | 'QUOTATIONS_REVIEW' | 'CUSTOMERS_VIEW' | 'PROVIDERS_VIEW' | 'COMPLAINTS_MANAGE' | 'REPORTS_VIEW'
+
+export interface ManagerAccount {
+  id: string
+  fullName: string
+  email: string
+  phone: string | null
+  status: AccountStatus
+  emailVerified: boolean
+  createdAt: string
+  categorySlugs: string[]
+  regions: ManagerRegion[]
+  permissions: ManagerPermission[]
+}
+
+export interface ManagerOptions {
+  categorySlugs: string[]
+  regions: ManagerRegion[]
+  permissions: ManagerPermission[]
 }

@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Activity, ArrowDown, ArrowRight, ArrowUpRight, BadgeCheck, Bell, BriefcaseBusiness, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, LayoutDashboard, LogOut, Monitor, Moon, Search, Settings, Shield, SlidersHorizontal, Sun, Users, X } from 'lucide-react'
 import { api, messageForError, type Account, type AccountStatus, type AuditRecord, type Overview, type Page, type Role } from '../../api'
+import ManagerManagementPage from './ManagerManagementPage'
 
 type SessionUser = { id: string; fullName: string; email: string; role: Role; emailVerified: boolean }
 type AdminPreferences = { version:3; color: 'default'|'brand'|'professional'|'teal'|'rose'|'purple'|'indigo'|'amber'|'emerald'|'cyan'|'slate'; scheme: 'auto'|'light'|'dark'; layout: 'futuristic'|'dense'|'classic'|'classy'|'compact'; sidebar:'light'|'navy' }
@@ -152,7 +153,7 @@ function AdminShell({ user, onLogout }: { user: SessionUser; onLogout: () => voi
         <Route path="customers" element={<CustomerManagementPage/>} />
         <Route path="providers" element={<ProviderManagementPage/>} />
         <Route path="provider-verification" element={<ProviderVerificationPage/>} />
-        <Route path="managers" element={<UsersPage initialRole="SERVICE_MANAGER" pageTitle="Manager management"/>} />
+        <Route path="managers" element={<ManagerManagementPage/>} />
         <Route path="regional-operators" element={<UsersPage initialRole="REGIONAL_OPERATOR" pageTitle="Regional operator management"/>} />
         <Route path="support-team" element={<UsersPage initialRole="SUPPORT_AGENT" pageTitle="Support team management"/>} />
         <Route path="audit" element={<AuditPage/>} />
@@ -178,6 +179,7 @@ function OverviewPage({ user }: { user: SessionUser }) {
   const [data, setData] = useState<Overview | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
+  const [tab, setTab] = useState<'overview'|'people'|'operations'|'finance'|'platform'>('overview')
   async function load() {
     setLoading(true)
     setError('')
@@ -187,10 +189,12 @@ function OverviewPage({ user }: { user: SessionUser }) {
   }
   useEffect(() => { void load() }, [])
   const totalUsers = data ? data.users.customers + data.users.providers + data.users.managers + data.users.regionalOperators + data.users.supportAgents : 0
+  const tabs = [{id:'overview',label:'Overview'},{id:'people',label:'People & access'},{id:'operations',label:'Operations'},{id:'finance',label:'Finance'},{id:'platform',label:'Platform'}] as const
   return <main className="page-content">
-    <div className="page-heading overview-page-heading"><div><span className="eyebrow">ADMINISTRATION / OVERVIEW</span><h1>Platform overview</h1><p>Good to see you, {user.fullName.split(' ')[0]}. Here is the current platform snapshot.</p></div><div className="heading-date"><Clock3 size={15}/>{new Intl.DateTimeFormat('en-GB',{dateStyle:'long',timeZone:'Asia/Dhaka'}).format(new Date())}</div></div>
+    <div className="dashboard-welcome"><div><span className="eyebrow">ADMINISTRATION / OVERVIEW</span><h1>Welcome back, {user.fullName.split(' ')[0]}.</h1><p>Your BashaBondhu workspace overview and today’s priorities.</p></div><div className="heading-date"><Clock3 size={15}/>{new Intl.DateTimeFormat('en-GB',{dateStyle:'long',timeZone:'Asia/Dhaka'}).format(new Date())}</div></div>
+    <nav className="dashboard-tabs" aria-label="Dashboard sections">{tabs.map(item=><button key={item.id} className={tab===item.id?'dashboard-tab active':'dashboard-tab'} aria-current={tab===item.id?'page':undefined} onClick={()=>setTab(item.id)}>{item.label}</button>)}</nav>
     {error ? <ErrorState message={error} onRetry={()=>void load()}/> : <>
-      <div className="section-heading overview-section-heading"><div><h2>Operational summary</h2><p>Platform-wide user, booking and finance signals</p></div><span className="live-label"><i/> LIVE DATA</span></div>
+      {(tab==='overview'||tab==='people')&&<>
       <DashboardSection title="User statistics" detail="Accounts by role and verification status">
         <MetricCard label="Total customers" value={data?.users.customers} icon={<Users size={17}/>} tone="navy"/>
         <MetricCard label="Total providers" value={data?.users.providers} icon={<BriefcaseBusiness size={17}/>} tone="teal"/>
@@ -201,6 +205,8 @@ function OverviewPage({ user }: { user: SessionUser }) {
         <MetricCard label="Regional operators" value={data?.users.regionalOperators} icon={<Activity size={17}/>} tone="violet"/>
         <MetricCard label="Support agents" value={data?.users.supportAgents} icon={<CircleHelp size={17}/>} tone="slate"/>
       </DashboardSection>
+      </>}
+      {(tab==='overview'||tab==='operations')&&<>
       <DashboardSection title="Booking statistics" detail="Current booking lifecycle totals">
         <MetricCard label="Total bookings" value={data?.bookings.total} icon={<BriefcaseBusiness size={17}/>} tone="navy"/>
         <MetricCard label="Pending" value={data?.bookings.pending} icon={<Clock3 size={17}/>} tone="amber"/>
@@ -210,6 +216,8 @@ function OverviewPage({ user }: { user: SessionUser }) {
         <MetricCard label="Cancelled" value={data?.bookings.cancelled} icon={<X size={17}/>} tone="slate"/>
         <MetricCard label="Disputed" value={data?.bookings.disputed} icon={<Shield size={17}/>} tone="red"/>
       </DashboardSection>
+      </>}
+      {(tab==='overview'||tab==='finance')&&<>
       <DashboardSection title="Financial statistics" detail="Values are shown in Bangladeshi taka (BDT)">
         <MetricCard label="Total booking value" value={data?.finances.totalBookingValue} currency icon={<FinanceIcon/>} tone="navy"/>
         <MetricCard label="Completed service value" value={data?.finances.completedServiceValue} currency icon={<BadgeCheck size={17}/>} tone="teal"/>
@@ -219,6 +227,8 @@ function OverviewPage({ user }: { user: SessionUser }) {
         <MetricCard label="Pending payouts" value={data?.finances.pendingPayouts} currency icon={<Clock3 size={17}/>} tone="amber"/>
         <MetricCard label="Completed payouts" value={data?.finances.completedPayouts} currency icon={<BadgeCheck size={17}/>} tone="green"/>
       </DashboardSection>
+      </>}
+      {(tab==='overview'||tab==='platform'||tab==='operations')&&<>
       <DashboardSection title="Platform statistics" detail="Catalogue, service coverage and customer experience">
         <MetricCard label="Active categories" value={data?.platform.activeCategories} icon={<LayoutDashboard size={17}/>} tone="navy"/>
         <MetricCard label="Active services" value={data?.platform.activeServices} icon={<BriefcaseBusiness size={17}/>} tone="teal"/>
@@ -227,7 +237,8 @@ function OverviewPage({ user }: { user: SessionUser }) {
         <MetricCard label="Open disputes" value={data?.platform.openDisputes} icon={<Shield size={17}/>} tone="red"/>
         <MetricCard label="Average rating" value={data?.platform.averageRating} suffix=" / 5" icon={<BadgeCheck size={17}/>} tone="amber"/>
       </DashboardSection>
-      <section className="chart-section"><div className="section-heading"><div><h2>Trends and performance</h2><p>Booking, growth, service quality and payment patterns</p></div></div><div className="chart-grid">
+      </>}
+      {(tab==='overview'||tab==='platform')&&<section className="chart-section"><div className="section-heading"><div><h2>Trends and performance</h2><p>Booking, growth, service quality and payment patterns</p></div></div><div className="chart-grid">
         <ChartPanel title="Monthly booking trends" points={data?.charts.monthlyBookings} kind="bookings"/>
         <ChartPanel title="Monthly revenue trends" points={data?.charts.monthlyRevenue} kind="revenue"/>
         <ChartPanel title="User registration trends" points={data?.charts.registrations} kind="users"/>
@@ -236,12 +247,13 @@ function OverviewPage({ user }: { user: SessionUser }) {
         <ChartPanel title="Provider performance" points={data?.charts.providerPerformance} kind="providers"/>
         <ChartPanel title="Customer satisfaction" points={data?.charts.customerSatisfaction} kind="ratings"/>
         <ChartPanel title="Payment method distribution" points={data?.charts.paymentMethods} kind="payments"/>
-      </div></section>
+      </div></section>}
       <div className="data-note"><Shield size={16}/><span>{totalUsers.toLocaleString()} user accounts and {data?.platform.activeServices.toLocaleString() ?? '—'} active services are connected. Booking, finance, location, support and review data will appear when their backend modules are connected.</span><Link to="/admin/users">Manage users <ArrowRight size={14}/></Link></div>
       {loading && <div className="dashboard-loading"><span className="spinner"/>Loading platform metrics…</div>}
     </>}
   </main>
 }
+
 
 function DashboardSection({ title, detail, children }: { title: string; detail: string; children: ReactNode }) {
   return <section className="dashboard-section"><div className="dashboard-section-title"><div><h2>{title}</h2><p>{detail}</p></div></div><div className="metric-grid">{children}</div></section>
@@ -305,7 +317,7 @@ function UsersPage({ initialRole = '', initialStatus = '', pageTitle = 'User man
   const [toast, setToast] = useState('')
   async function load(nextPage = page) {
     setLoading(true); setError('')
-    try { const { data } = await api.get<Page<Account>>(apiBase, { params: { q: query || undefined, role: providerMode ? undefined : role || undefined, status: status || undefined, page: nextPage, size: 10 } }); setPageData(data) }
+    try { const { data } = await api.get<Page<Account>>(apiBase, { params: { q: query || undefined, role: providerMode||verificationMode ? undefined : role || undefined, status: status || undefined, page: nextPage, size: 10 } }); setPageData(data) }
     catch (failure) { setError(messageForError(failure)) }
     finally { setLoading(false) }
   }
@@ -315,7 +327,12 @@ function UsersPage({ initialRole = '', initialStatus = '', pageTitle = 'User man
   async function changeAccess(nextRole: Role, nextStatus: AccountStatus, reason: string) {
     if (!selected) return
     setBusyId(selected.id)
-    try { if(providerMode) await api.patch(`/admin/providers/${selected.id}/status`, { status: nextStatus, reason }); else if(verificationMode) await api.patch(`/admin/users/${selected.id}/status`, { status: nextStatus, reason }); else await api.patch(`/admin/users/${selected.id}/access`, { role: nextRole, status: nextStatus, reason }); setSelected(null); setToast(providerMode||verificationMode?'Provider status updated.':'Account role and access updated.'); await load(page); window.setTimeout(() => setToast(''), 3500) }
+    try {
+      if(providerMode) await api.patch(`/admin/providers/${selected.id}/status`, { status: nextStatus, reason })
+      else if(verificationMode) await api.patch(`/admin/provider-verification/${selected.id}/decision`, { decision: nextStatus==='ACTIVE'?'APPROVE':nextStatus==='INACTIVE'?'REJECT':'SUSPEND', reason })
+      else await api.patch(`/admin/users/${selected.id}/access`, { role: nextRole, status: nextStatus, reason })
+      setSelected(null); setToast(verificationMode?'Provider verification decision saved.':providerMode?'Provider status updated.':'Account role and access updated.'); await load(page); window.setTimeout(() => setToast(''), 3500)
+    }
     catch (failure) { setToast(messageForError(failure)); window.setTimeout(() => setToast(''), 4500) }
     finally { setBusyId('') }
   }
@@ -323,16 +340,16 @@ function UsersPage({ initialRole = '', initialStatus = '', pageTitle = 'User man
   return <main className="page-content">
     <div className="page-heading"><div><span className="eyebrow">PEOPLE & ACCESS</span><h1>{pageTitle}</h1><p>{verificationMode?'Review pending provider applications, documents and verification decisions.':providerMode?'Review provider profiles, account activity and access restrictions.':initialRole==='CUSTOMER'?'Review customer accounts, account history and access restrictions.':'Review accounts and manage platform access with a clear audit trail.'}</p></div><div className="heading-actions"><span className="total-chip"><Users size={16}/>{total.toLocaleString()} {providerMode||verificationMode?'providers':initialRole==='CUSTOMER'?'customers':'accounts'}</span></div></div>
     <section className="panel users-panel">
-      <div className="users-toolbar"><form className="search-form" onSubmit={search}><Search size={17}/><input aria-label={`Search ${providerMode?'providers':'users'}`} value={searchInput} onChange={e=>setSearchInput(e.target.value)} placeholder="Search name, email, phone or ID"/><button type="submit">Search</button></form><div className="filters">{!providerMode&&<label><span className="sr-only">Filter by role</span><select value={role} onChange={e=>{setRole(e.target.value);setPage(0)}}><option value="">All roles</option><option value="CUSTOMER">Customer</option><option value="PROVIDER">Provider</option><option value="SERVICE_MANAGER">Service manager</option><option value="REGIONAL_OPERATOR">Regional operator</option><option value="SUPPORT_AGENT">Support agent</option><option value="ADMIN">Admin</option></select></label>}<label><span className="sr-only">Filter by status</span><select value={status} onChange={e=>{setStatus(e.target.value);setPage(0)}}><option value="">All statuses</option><option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option><option value="SUSPENDED">Suspended</option><option value="PENDING_VERIFICATION">Pending verification</option><option value="DELETED">Deleted</option></select></label></div></div>
+      <div className="users-toolbar"><form className="search-form" onSubmit={search}><Search size={17}/><input aria-label={`Search ${providerMode||verificationMode?'providers':'users'}`} value={searchInput} onChange={e=>setSearchInput(e.target.value)} placeholder="Search name, email, phone or ID"/><button type="submit">Search</button></form><div className="filters">{!providerMode&&!verificationMode&&<label><span className="sr-only">Filter by role</span><select value={role} onChange={e=>{setRole(e.target.value);setPage(0)}}><option value="">All roles</option><option value="CUSTOMER">Customer</option><option value="PROVIDER">Provider</option><option value="SERVICE_MANAGER">Service manager</option><option value="REGIONAL_OPERATOR">Regional operator</option><option value="SUPPORT_AGENT">Support agent</option><option value="ADMIN">Admin</option></select></label>}<label><span className="sr-only">Filter by status</span><select value={status} onChange={e=>{setStatus(e.target.value);setPage(0)}}><option value="">All statuses</option><option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option><option value="SUSPENDED">Suspended</option><option value="PENDING_VERIFICATION">Pending verification</option><option value="DELETED">Deleted</option></select></label></div></div>
       {error ? <ErrorState message={error} onRetry={()=>void load(page)}/> : <div className="table-wrap"><table className="users-table"><thead><tr><th>USER</th><th>ROLE</th><th>STATUS</th><th>EMAIL CHECK</th><th>JOINED</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>
-        {loading ? Array.from({length:5},(_,i)=><tr key={i} className="loading-row"><td><span/><span/></td><td><span/></td><td><span/></td><td><span/></td><td><span/></td><td/></tr>) : pageData?.content.map(account=><tr key={account.id} className="user-row"><td className="user-main-cell"><div className="account-cell"><div className={`table-avatar avatar-${account.role.toLowerCase()}`}>{initials(account.fullName)}</div><div><b>{account.fullName}</b><small>{account.email}</small>{account.phone && <small>{account.phone}</small>}</div></div></td><td className="user-role-cell"><span className="mobile-cell-label">Role</span><span className="role-pill">{roleLabel(account.role)}</span></td><td className="user-status-cell"><span className="mobile-cell-label">Status</span><StatusPill status={account.status}/></td><td className="user-verify-cell"><span className="mobile-cell-label">Email</span><span className={account.emailVerified?'verified-text':'unverified-text'}><i/>{account.emailVerified?'Verified':'Unverified'}</span></td><td className="user-date-cell date-cell"><span className="mobile-cell-label">Joined</span>{formatDate(account.createdAt)}</td><td className="user-action-cell"><button className="row-action view-action" onClick={()=>setViewing(account)} aria-label={`View ${account.fullName}`}>View</button><button className="row-action" disabled={account.role==='ADMIN'||account.status==='DELETED'} onClick={()=>setSelected(account)} aria-label={`Manage ${account.fullName}`}>Manage <ArrowDown size={13}/></button></td></tr>)}
+        {loading ? Array.from({length:5},(_,i)=><tr key={i} className="loading-row"><td><span/><span/></td><td><span/></td><td><span/></td><td><span/></td><td><span/></td><td/></tr>) : pageData?.content.map(account=><tr key={account.id} className="user-row"><td className="user-main-cell"><div className="account-cell"><div className={`table-avatar avatar-${account.role.toLowerCase()}`}>{initials(account.fullName)}</div><div><b>{account.fullName}</b><small>{account.email}</small>{account.phone && <small>{account.phone}</small>}</div></div></td><td className="user-role-cell"><span className="mobile-cell-label">Role</span><span className="role-pill">{roleLabel(account.role)}</span></td><td className="user-status-cell"><span className="mobile-cell-label">Status</span><StatusPill status={account.status}/></td><td className="user-verify-cell"><span className="mobile-cell-label">Email</span><span className={account.emailVerified?'verified-text':'unverified-text'}><i/>{account.emailVerified?'Verified':'Unverified'}</span></td><td className="user-date-cell date-cell"><span className="mobile-cell-label">Joined</span>{formatDate(account.createdAt)}</td><td className="user-action-cell"><button className="row-action view-action" onClick={()=>setViewing(account)} aria-label={`${verificationMode?'Review':'View'} ${account.fullName}`}>{verificationMode?'Review':'View'}</button><button className="row-action" disabled={account.role==='ADMIN'||account.status==='DELETED'} onClick={()=>setSelected(account)} aria-label={`${verificationMode?'Decide verification for':'Manage'} ${account.fullName}`}>{verificationMode?'Decide':'Manage'} <ArrowDown size={13}/></button></td></tr>)}
         {!loading && pageData?.content.length===0 && <tr className="empty-row"><td colSpan={6}><div className="empty-state"><div className="empty-icon"><Search size={20}/></div><b>No users found</b><p>Try a different search term or clear the filters.</p><button className="button button-quiet" onClick={()=>{setSearchInput('');setQuery('');setRole('');setStatus('')}}>Clear filters</button></div></td></tr>}
       </tbody></table></div>}
       {pageData && !error && <div className="table-footer"><span>Showing {total===0?0:pageData.number*pageData.size+1}–{Math.min((pageData.number+1)*pageData.size,total)} of {total.toLocaleString()} users</span><div className="pagination"><button disabled={pageData.first||loading} aria-label="Previous page" onClick={()=>setPage(p=>Math.max(0,p-1))}><ChevronLeft size={17}/></button><span>Page {pageData.totalPages===0?0:pageData.number+1} of {pageData.totalPages}</span><button disabled={pageData.last||loading} aria-label="Next page" onClick={()=>setPage(p=>p+1)}><ChevronRight size={17}/></button></div></div>}
     </section>
     <div className="table-footnote"><Shield size={15}/> Administrator account changes are recorded in <Link to="/admin/audit">Audit history <ArrowRight size={13}/></Link></div>
-    {selected && <AccessDialog account={selected} busy={busyId===selected.id} allowRoleChange={!providerMode&&!verificationMode} onClose={()=>setSelected(null)} onSave={changeAccess}/>}
-    {viewing && <UserProfileDialog account={viewing} resourceBase={providerMode?'/admin/providers':'/admin/users'} verificationMode={verificationMode} onClose={()=>setViewing(null)} onManage={()=>{setSelected(viewing);setViewing(null)}}/>}
+    {selected && <AccessDialog account={selected} busy={busyId===selected.id} allowRoleChange={!providerMode&&!verificationMode} verificationMode={verificationMode} onClose={()=>setSelected(null)} onSave={changeAccess}/>}
+    {viewing && <UserProfileDialog account={viewing} resourceBase={providerMode||verificationMode?'/admin/providers':'/admin/users'} verificationMode={verificationMode} onClose={()=>setViewing(null)} onManage={()=>{setSelected(viewing);setViewing(null)}}/>}
     {toast && <div className="toast" role="status">{toast}</div>}
   </main>
 }
@@ -346,15 +363,15 @@ function ProviderManagementPage() {
 }
 
 function ProviderVerificationPage() {
-  return <UsersPage initialRole="PROVIDER" initialStatus="PENDING_VERIFICATION" pageTitle="Provider verification" verificationMode/>
+  return <UsersPage initialRole="PROVIDER" initialStatus="PENDING_VERIFICATION" pageTitle="Provider verification" apiBase="/admin/providers" verificationMode/>
 }
 
-function AccessDialog({ account, busy, allowRoleChange, onClose, onSave }: { account: Account; busy: boolean; allowRoleChange:boolean; onClose:()=>void; onSave:(role:Role,status:AccountStatus,reason:string)=>Promise<void> }) {
+function AccessDialog({ account, busy, allowRoleChange, verificationMode=false, onClose, onSave }: { account: Account; busy: boolean; allowRoleChange:boolean; verificationMode?:boolean; onClose:()=>void; onSave:(role:Role,status:AccountStatus,reason:string)=>Promise<void> }) {
   const [role,setRole]=useState<Role>(account.role)
   const [status,setStatus]=useState<AccountStatus>(account.status)
   const [reason,setReason]=useState('')
   const changed=(allowRoleChange&&role!==account.role)||status!==account.status
-  return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose()}}><section className="status-dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title"><div className="dialog-top"><div className="dialog-icon"><Shield size={18}/></div><button className="icon-button" onClick={onClose} aria-label="Close"><X size={18}/></button></div><h2 id="dialog-title">{allowRoleChange?'Manage account access':'Manage provider status'}</h2><p>{allowRoleChange?'Update role or account status':'Activate, suspend or restore access for'} <b>{account.fullName}</b>. Every change is recorded in the admin audit history.</p>{allowRoleChange&&<label className="dialog-label">Account role<select value={role} onChange={e=>setRole(e.target.value as Role)}><option value="CUSTOMER">Customer</option><option value="PROVIDER">Provider</option><option value="SERVICE_MANAGER">Service manager</option><option value="REGIONAL_OPERATOR">Regional operator</option><option value="SUPPORT_AGENT">Support agent</option></select></label>}<label className="dialog-label">Account status<select value={status} onChange={e=>setStatus(e.target.value as AccountStatus)}><option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option><option value="SUSPENDED">Suspended</option><option value="PENDING_VERIFICATION">Pending verification</option></select></label><label className="dialog-label">Reason<textarea rows={3} maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Add a brief reason for the audit record"/></label><div className="dialog-actions"><button className="button button-quiet" onClick={onClose} disabled={busy}>Cancel</button><button className="button button-primary" disabled={busy||!changed||!reason.trim()} onClick={()=>void onSave(role,status,reason)}>{busy?'Saving…':'Save changes'}</button></div></section></div>
+  return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose()}}><section className="status-dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title"><div className="dialog-top"><div className="dialog-icon"><Shield size={18}/></div><button className="icon-button" onClick={onClose} aria-label="Close"><X size={18}/></button></div><h2 id="dialog-title">{verificationMode?'Provider verification decision':allowRoleChange?'Manage account access':'Manage provider status'}</h2><p>{verificationMode?'Approve, reject or suspend the verification for':'Activate, suspend or restore access for'} <b>{account.fullName}</b>. {verificationMode?'A reason is required and recorded in verification history.':'Every change is recorded in the admin audit history.'}</p>{allowRoleChange&&<label className="dialog-label">Account role<select value={role} onChange={e=>setRole(e.target.value as Role)}><option value="CUSTOMER">Customer</option><option value="PROVIDER">Provider</option><option value="SERVICE_MANAGER">Service manager</option><option value="REGIONAL_OPERATOR">Regional operator</option><option value="SUPPORT_AGENT">Support agent</option></select></label>}<label className="dialog-label">{verificationMode?'Decision':'Account status'}<select value={status} onChange={e=>setStatus(e.target.value as AccountStatus)}><option value="ACTIVE">{verificationMode?'Approve provider':'Active'}</option><option value="INACTIVE">{verificationMode?'Reject application':'Inactive'}</option><option value="SUSPENDED">{verificationMode?'Suspend verification':'Suspended'}</option>{!verificationMode&&<option value="PENDING_VERIFICATION">Pending verification</option>}{verificationMode&&account.status==='PENDING_VERIFICATION'&&<option value="PENDING_VERIFICATION" disabled>Pending verification</option>}</select></label><label className="dialog-label">{verificationMode&&status==='INACTIVE'?'Rejection reason':'Reason'}<textarea rows={3} maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} placeholder={verificationMode&&status==='INACTIVE'?'Explain why this application is being rejected':'Add a brief reason for the audit record'}/></label><div className="dialog-actions"><button className="button button-quiet" onClick={onClose} disabled={busy}>Cancel</button><button className="button button-primary" disabled={busy||!changed||!reason.trim()} onClick={()=>void onSave(role,status,reason)}>{busy?'Saving…':verificationMode&&status==='ACTIVE'?'Approve provider':verificationMode&&status==='INACTIVE'?'Reject application':verificationMode?'Suspend verification':'Save changes'}</button></div></section></div>
 }
 
 function UserProfileDialog({ account, resourceBase = '/admin/users', verificationMode = false, onClose, onManage }: { account: Account; resourceBase?:string; verificationMode?:boolean; onClose:()=>void; onManage:()=>void }) {
