@@ -1,15 +1,30 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
 import { Activity, ArrowDown, ArrowRight, ArrowUpRight, BadgeCheck, Bell, BriefcaseBusiness, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, LayoutDashboard, LogOut, Monitor, Moon, Search, Settings, Shield, SlidersHorizontal, Sun, Users, X } from 'lucide-react'
 import { api, messageForError, type Account, type AccountStatus, type AuditRecord, type Overview, type Page, type Role } from '../../api'
-import ManagerManagementPage from './ManagerManagementPage'
-import LocationManagementPage from './LocationManagementPage'
-import ServiceManagementPage from './ServiceManagementPage'
-import ServiceCategoryManagementPage from './ServiceCategoryManagementPage'
-import ServiceAreaManagementPage from './ServiceAreaManagementPage'
-import PricingManagementPage from './PricingManagementPage'
+const ManagerManagementPage = lazy(() => import('./ManagerManagementPage'))
+const LocationManagementPage = lazy(() => import('./LocationManagementPage'))
+const ServiceManagementPage = lazy(() => import('./ServiceManagementPage'))
+const ServiceCategoryManagementPage = lazy(() => import('./ServiceCategoryManagementPage'))
+const ServiceAreaManagementPage = lazy(() => import('./ServiceAreaManagementPage'))
+const PricingManagementPage = lazy(() => import('./PricingManagementPage'))
+const BookingManagementPage = lazy(() => import('./BookingManagementPage'))
+const QuotationManagementPage = lazy(() => import('./QuotationManagementPage'))
+const PaymentManagementPage = lazy(() => import('./PaymentManagementPage'))
+const CommissionManagementPage = lazy(() => import('./CommissionManagementPage'))
+const PayoutManagementPage = lazy(() => import('./PayoutManagementPage'))
+const RefundManagementPage = lazy(() => import('./RefundManagementPage'))
+const ReviewManagementPage = lazy(() => import('./ReviewManagementPage'))
+const DisputeManagementPage = lazy(() => import('./DisputeManagementPage'))
+const PromotionManagementPage = lazy(() => import('./PromotionManagementPage'))
+const WarrantyManagementPage = lazy(() => import('./WarrantyManagementPage'))
+const NotificationManagementPage = lazy(() => import('./NotificationManagementPage'))
+const SupportManagementPage = lazy(() => import('./SupportManagementPage'))
+const ReportsPage = lazy(() => import('./ReportsPage'))
+const SystemSettingsPage = lazy(() => import('./SystemSettingsPage'))
+const RolePermissionsPage = lazy(() => import('./RolePermissionsPage'))
 
-type SessionUser = { id: string; fullName: string; email: string; role: Role; emailVerified: boolean }
+type SessionUser = { id: string; fullName: string; email: string; role: Role; emailVerified: boolean; permissions: string[] }
 type AdminPreferences = { version:3; color: 'default'|'brand'|'professional'|'teal'|'rose'|'purple'|'indigo'|'amber'|'emerald'|'cyan'|'slate'; scheme: 'auto'|'light'|'dark'; layout: 'futuristic'|'dense'|'classic'|'classy'|'compact'; sidebar:'light'|'navy' }
 const defaultAdminPreferences: AdminPreferences = { version:3, color:'teal', scheme:'light', layout:'classic', sidebar:'navy' }
 
@@ -58,6 +73,19 @@ const adminSectionTitles: Record<string, string> = Object.fromEntries(
   adminNavGroups.flatMap(group => group.items.map(item => [item.key, item.label])),
 )
 
+function hasSectionPermission(section: string, permissions: string[]) {
+  const required: Record<string, string[]> = {
+    users:['USER_VIEW','USER_UPDATE'], customers:['CUSTOMER_VIEW'], providers:['PROVIDER_VIEW','PROVIDER_MANAGE'], 'provider-verification':['PROVIDER_VERIFY'],
+    locations:['LOCATION_MANAGE'], categories:['SERVICE_VIEW','SERVICE_CREATE','SERVICE_UPDATE'], services:['SERVICE_VIEW','SERVICE_CREATE','SERVICE_UPDATE'], 'service-areas':['SERVICE_AREA_MANAGE'],
+    pricing:['PRICE_UPDATE'], bookings:['BOOKING_VIEW','BOOKING_MANAGE'], quotations:['QUOTATION_VIEW','QUOTATION_MANAGE'], payments:['PAYMENT_VIEW','PAYMENT_RECONCILE'], commissions:['COMMISSION_MANAGE'],
+    payouts:['PAYOUT_VIEW','PAYOUT_APPROVE'], refunds:['REFUND_VIEW','REFUND_APPROVE'], managers:['USER_UPDATE'], 'regional-operators':['USER_VIEW','USER_UPDATE'], 'support-team':['SUPPORT_MANAGE','USER_VIEW'],
+    reviews:['REVIEW_MANAGE'], 'complaints-disputes':['DISPUTE_VIEW','DISPUTE_MANAGE'], warranty:['WARRANTY_MANAGE'],
+    promotions:['PROMOTION_MANAGE'], notifications:['NOTIFICATION_MANAGE'], support:['SUPPORT_MANAGE'], reports:['REPORT_VIEW'], audit:['AUDIT_VIEW'],
+    settings:['SYSTEM_SETTINGS_MANAGE'], profile:['USER_VIEW','USER_UPDATE'], overview:['REPORT_VIEW'],
+  }
+  return required[section]?.some(permission=>permissions.includes(permission)) ?? false
+}
+
 function useSession() {
   const [user, setUser] = useState<SessionUser | null>(null)
   const [loading, setLoading] = useState(true)
@@ -74,7 +102,7 @@ export function App() {
   const session = useSession()
   return <Routes>
     <Route path="/admin/login" element={<Navigate to="/login" replace />} />
-    <Route path="/admin/*" element={session.loading ? <ScreenLoading /> : session.user?.role === 'ADMIN' ? <AdminShell user={session.user} onLogout={() => { sessionStorage.removeItem('bb_access_token'); session.setUser(null) }} /> : <Navigate to="/admin/login" replace />} />
+    <Route path="/admin/*" element={session.loading ? <ScreenLoading /> : session.user && (session.user.role === 'ADMIN' || session.user.permissions.length > 0) ? <AdminShell user={session.user} onLogout={() => { sessionStorage.removeItem('bb_access_token'); session.setUser(null) }} /> : <Navigate to="/admin/login" replace />} />
     <Route path="*" element={<Navigate to="/admin" replace />} />
   </Routes>
 }
@@ -104,13 +132,16 @@ function AdminShell({ user, onLogout }: { user: SessionUser; onLogout: () => voi
   },[preferences])
   const active = location.pathname === '/admin' ? 'overview' : location.pathname.split('/')[2] || 'overview'
   const title = adminSectionTitles[active] ?? 'Admin workspace'
-  const matchingSections=adminNavGroups.flatMap(group=>group.items).filter(item=>item.label.toLowerCase().includes(globalSearch.trim().toLowerCase()))
+  const visibleNavGroups=adminNavGroups.map(group=>({...group,items:group.items.filter(item=>user.role==='ADMIN'||hasSectionPermission(item.key,user.permissions))})).filter(group=>group.items.length>0)
+  const firstVisibleSection=visibleNavGroups[0]?.items[0]?.key
+  if(user.role!=='ADMIN'&&!hasSectionPermission(active,user.permissions))return firstVisibleSection?<Navigate to={`/admin/${firstVisibleSection}`} replace/>:<main className="page-content"><h1>No admin permissions assigned</h1><p>Ask an administrator to assign a role with the access you need.</p></main>
+  const matchingSections=visibleNavGroups.flatMap(group=>group.items).filter(item=>item.label.toLowerCase().includes(globalSearch.trim().toLowerCase()))
   return <div className="admin-app">
     {menuOpen && <button aria-label="Close navigation" className="mobile-scrim" onClick={() => setMenuOpen(false)} />}
     <aside className={`sidebar ${preferences.sidebar==='navy'?'sidebar-navy':''} ${menuOpen ? 'sidebar-open' : ''}`}>
       <div className="brand"><span className="brand-mark">B</span><span>Basha<span>Bondhu</span></span></div>
       <nav className="sidebar-nav-scroll" aria-label="Admin navigation">
-        {adminNavGroups.map(group=><div className="nav-group" key={group.label}>
+        {visibleNavGroups.map(group=><div className="nav-group" key={group.label}>
           <button className="sidebar-label sidebar-group-toggle" aria-expanded={!collapsedGroups[group.label]} onClick={()=>setCollapsedGroups(current=>({...current,[group.label]:!current[group.label]}))}>{group.label}<ChevronDown size={13}/></button>
           {!collapsedGroups[group.label]&&<div className="side-nav">{group.items.map(item=><Link key={item.key} onClick={()=>setMenuOpen(false)} className={active===item.key?'nav-link active':'nav-link'} to={item.key==='overview'?'/admin':`/admin/${item.key}`} aria-current={active===item.key?'page':undefined}>{item.icon}<span>{item.label}</span></Link>)}</div>}
         </div>)}
@@ -118,19 +149,34 @@ function AdminShell({ user, onLogout }: { user: SessionUser; onLogout: () => voi
       <div className="sidebar-bottom"><button className="nav-link logout-link" onClick={onLogout}><LogOut size={18}/><span>Logout</span></button></div>
     </aside>
     <div className="main-area">
-      <header className="topbar"><button className="mobile-menu" aria-label="Open navigation" onClick={() => setMenuOpen(true)}><SlidersHorizontal size={19}/></button><div className="crumbs"><span>Workspace</span><span className="crumb-slash">/</span><b>{title}</b></div><div className="top-actions"><div className="global-search-wrap"><button className="icon-button" aria-label="Search admin sections" aria-expanded={globalSearchOpen} onClick={()=>{setGlobalSearchOpen(open=>!open);setGlobalSearch('')}}><Search size={18}/></button>{globalSearchOpen&&<div className="global-search-popover"><div className="global-search-input"><Search size={16}/><input autoFocus value={globalSearch} onChange={event=>setGlobalSearch(event.target.value)} placeholder="Search admin sections…" onKeyDown={event=>{if(event.key==='Escape')setGlobalSearchOpen(false)}}/><kbd>ESC</kbd></div><div className="global-search-results">{matchingSections.length?matchingSections.map(item=><Link key={item.key} to={item.key==='overview'?'/admin':`/admin/${item.key}`} onClick={()=>setGlobalSearchOpen(false)}>{item.icon}<span>{item.label}</span><ArrowUpRight size={14}/></Link>):<div className="global-search-empty">No matching admin sections</div>}</div></div>}</div><button className="icon-button notification-button" aria-label="Notifications"><Bell size={18}/><i/></button><div className="top-divider"/><div className="account-menu-wrap"><button className="user-menu user-menu-button" aria-expanded={accountOpen} onClick={()=>setAccountOpen(open=>!open)}><div className="avatar">{user.fullName.split(' ').map(part => part[0]).slice(0,2).join('').toUpperCase()}</div><div className="user-menu-copy"><b>{user.fullName}</b><span>Administrator</span></div><ChevronDown size={14}/></button>{accountOpen&&<><button className="account-menu-dismiss" aria-label="Close account menu" onClick={()=>setAccountOpen(false)}/><div className="account-dropdown"><div className="account-dropdown-identity"><span>Signed in as</span><b>{user.email}</b></div><Link to="/admin/profile" onClick={()=>setAccountOpen(false)}><Users size={17}/>Profile</Link><button onClick={()=>{setAccountOpen(false);setSettingsOpen(true)}}><Settings size={17}/>Appearance settings</button><button className="account-signout" onClick={onLogout}><LogOut size={17}/>Sign out</button></div></>}</div></div></header>
+      <header className="topbar"><button className="mobile-menu" aria-label="Open navigation" onClick={() => setMenuOpen(true)}><SlidersHorizontal size={19}/></button><div className="crumbs"><span>Workspace</span><span className="crumb-slash">/</span><b>{title}</b></div><div className="top-actions"><div className="global-search-wrap"><button className="icon-button" aria-label="Search admin sections" aria-expanded={globalSearchOpen} onClick={()=>{setGlobalSearchOpen(open=>!open);setGlobalSearch('')}}><Search size={18}/></button>{globalSearchOpen&&<div className="global-search-popover"><div className="global-search-input"><Search size={16}/><input autoFocus value={globalSearch} onChange={event=>setGlobalSearch(event.target.value)} placeholder="Search admin sections…" onKeyDown={event=>{if(event.key==='Escape')setGlobalSearchOpen(false)}}/><kbd>ESC</kbd></div><div className="global-search-results">{matchingSections.length?matchingSections.map(item=><Link key={item.key} to={item.key==='overview'?'/admin':`/admin/${item.key}`} onClick={()=>setGlobalSearchOpen(false)}>{item.icon}<span>{item.label}</span><ArrowUpRight size={14}/></Link>):<div className="global-search-empty">No matching admin sections</div>}</div></div>}</div><button className="icon-button notification-button" aria-label="Notifications"><Bell size={18}/><i/></button><div className="top-divider"/><div className="account-menu-wrap"><button className="user-menu user-menu-button" aria-expanded={accountOpen} onClick={()=>setAccountOpen(open=>!open)}><div className="avatar">{user.fullName.split(' ').map(part => part[0]).slice(0,2).join('').toUpperCase()}</div><div className="user-menu-copy"><b>{user.fullName}</b><span>{roleLabel(user.role)}</span></div><ChevronDown size={14}/></button>{accountOpen&&<><button className="account-menu-dismiss" aria-label="Close account menu" onClick={()=>setAccountOpen(false)}/><div className="account-dropdown"><div className="account-dropdown-identity"><span>Signed in as</span><b>{user.email}</b></div><Link to="/admin/profile" onClick={()=>setAccountOpen(false)}><Users size={17}/>Profile</Link><button onClick={()=>{setAccountOpen(false);setSettingsOpen(true)}}><Settings size={17}/>Appearance settings</button><button className="account-signout" onClick={onLogout}><LogOut size={17}/>Sign out</button></div></>}</div></div></header>
       <Routes>
         <Route index element={<OverviewPage user={user}/>} />
         <Route path="users" element={<UsersPage/>} />
         <Route path="customers" element={<CustomerManagementPage/>} />
         <Route path="providers" element={<ProviderManagementPage/>} />
         <Route path="provider-verification" element={<ProviderVerificationPage/>} />
-        <Route path="locations" element={<LocationManagementPage/>} />
-        <Route path="services" element={<ServiceManagementPage/>} />
-        <Route path="service-areas" element={<ServiceAreaManagementPage/>} />
-        <Route path="pricing" element={<PricingManagementPage/>} />
-        <Route path="categories" element={<ServiceCategoryManagementPage/>} />
-        <Route path="managers" element={<ManagerManagementPage/>} />
+        <Route path="locations" element={<Suspense fallback={<ScreenLoading/>}><LocationManagementPage/></Suspense>} />
+        <Route path="services" element={<Suspense fallback={<ScreenLoading/>}><ServiceManagementPage/></Suspense>} />
+        <Route path="service-areas" element={<Suspense fallback={<ScreenLoading/>}><ServiceAreaManagementPage/></Suspense>} />
+        <Route path="pricing" element={<Suspense fallback={<ScreenLoading/>}><PricingManagementPage/></Suspense>} />
+        <Route path="bookings" element={<Suspense fallback={<ScreenLoading/>}><BookingManagementPage/></Suspense>} />
+        <Route path="quotations" element={<Suspense fallback={<ScreenLoading/>}><QuotationManagementPage/></Suspense>} />
+        <Route path="payments" element={<Suspense fallback={<ScreenLoading/>}><PaymentManagementPage/></Suspense>} />
+        <Route path="commissions" element={<Suspense fallback={<ScreenLoading/>}><CommissionManagementPage/></Suspense>} />
+        <Route path="payouts" element={<Suspense fallback={<ScreenLoading/>}><PayoutManagementPage/></Suspense>} />
+        <Route path="refunds" element={<Suspense fallback={<ScreenLoading/>}><RefundManagementPage/></Suspense>} />
+        <Route path="reviews" element={<Suspense fallback={<ScreenLoading/>}><ReviewManagementPage/></Suspense>} />
+        <Route path="complaints-disputes" element={<Suspense fallback={<ScreenLoading/>}><DisputeManagementPage/></Suspense>} />
+        <Route path="promotions" element={<Suspense fallback={<ScreenLoading/>}><PromotionManagementPage/></Suspense>} />
+        <Route path="warranty" element={<Suspense fallback={<ScreenLoading/>}><WarrantyManagementPage/></Suspense>} />
+        <Route path="notifications" element={<Suspense fallback={<ScreenLoading/>}><NotificationManagementPage/></Suspense>} />
+        <Route path="support" element={<Suspense fallback={<ScreenLoading/>}><SupportManagementPage/></Suspense>} />
+        <Route path="reports" element={<Suspense fallback={<ScreenLoading/>}><ReportsPage/></Suspense>} />
+        <Route path="settings" element={<Suspense fallback={<ScreenLoading/>}><SystemSettingsPage/></Suspense>} />
+        <Route path="roles-permissions" element={<Suspense fallback={<ScreenLoading/>}><RolePermissionsPage/></Suspense>} />
+        <Route path="categories" element={<Suspense fallback={<ScreenLoading/>}><ServiceCategoryManagementPage/></Suspense>} />
+        <Route path="managers" element={<Suspense fallback={<ScreenLoading/>}><ManagerManagementPage/></Suspense>} />
         <Route path="regional-operators" element={<UsersPage initialRole="REGIONAL_OPERATOR" pageTitle="Regional operator management"/>} />
         <Route path="support-team" element={<UsersPage initialRole="SUPPORT_AGENT" pageTitle="Support team management"/>} />
         <Route path="audit" element={<AuditPage/>} />
@@ -262,7 +308,7 @@ function AdminSectionPage() {
     payments:'Review payment transactions and gateway reconciliation status.',
     commissions:'Configure and review platform commission rules.',
     payouts:'Review provider payout requests and finance approvals.',
-    refunds:'Review refund requests, evidence and finance decisions.',
+    refunds:'Review refund evidence, dispute findings and audited gateway outcomes.',
     reviews:'Investigate reported reviews while preserving original rating history.',
     'complaints-disputes':'Assign complaints, review evidence and record dispute outcomes.',
     warranty:'Maintain service warranty policies and review customer claims.',
@@ -276,7 +322,7 @@ function AdminSectionPage() {
 }
 
 function ProfileSettings({ user }: { user: SessionUser }) {
-  return <main className="page-content"><div className="page-heading"><div><span className="eyebrow">ACCOUNT</span><h1>Profile settings</h1><p>Administrator account details and access level.</p></div></div><section className="panel profile-panel"><div className="profile-avatar">{initials(user.fullName)}</div><div><span className="eyebrow">ADMINISTRATOR</span><h2>{user.fullName}</h2><p>{user.email}</p><span className="profile-role"><Shield size={14}/> Platform administrator</span></div></section></main>
+  return <main className="page-content"><div className="page-heading"><div><span className="eyebrow">ACCOUNT</span><h1>Profile settings</h1><p>Your account details and access level.</p></div></div><section className="panel profile-panel"><div className="profile-avatar">{initials(user.fullName)}</div><div><span className="eyebrow">{roleLabel(user.role).toUpperCase()}</span><h2>{user.fullName}</h2><p>{user.email}</p><span className="profile-role"><Shield size={14}/> {roleLabel(user.role)}</span></div></section></main>
 }
 
 function UsersPage({ initialRole = '', initialStatus = '', pageTitle = 'User management', apiBase = '/admin/users', providerMode = false, verificationMode = false }: { initialRole?: string; initialStatus?: string; pageTitle?: string; apiBase?: string; providerMode?: boolean; verificationMode?: boolean }) {
@@ -406,38 +452,61 @@ function UserProfileDialog({ account, resourceBase = '/admin/users', verificatio
 }
 
 function AuditPage() {
+  const location = useLocation()
+  const queryFilters = new URLSearchParams(location.search)
+  const initialFilters = {actorId:queryFilters.get('actorId')??'',actorRole:'',actionType:'',entityType:queryFilters.get('entityType')??'',entityId:queryFilters.get('entityId')??'',fromDate:'',toDate:''}
   const [result,setResult]=useState<Page<AuditRecord>|null>(null)
   const [page,setPage]=useState(0)
   const [loading,setLoading]=useState(true)
   const [error,setError]=useState('')
-  useEffect(()=>{setLoading(true);setError('');api.get<Page<AuditRecord>>('/admin/audit-logs',{params:{page,size:20}}).then(r=>setResult(r.data)).catch(e=>setError(messageForError(e))).finally(()=>setLoading(false))},[page])
+  const [refresh,setRefresh]=useState(0)
+  const [selected,setSelected]=useState<AuditRecord|null>(null)
+  const [filters,setFilters]=useState(initialFilters)
+  const [draft,setDraft]=useState(initialFilters)
+  useEffect(()=>{let current=true;setLoading(true);setError('');const params:Record<string,string|number>={page,size:20};Object.entries(filters).forEach(([key,value])=>{if(value)params[key]=value});api.get<Page<AuditRecord>>('/admin/audit-logs',{params}).then(r=>{if(current)setResult(r.data)}).catch(e=>{if(current)setError(messageForError(e))}).finally(()=>{if(current)setLoading(false)});return()=>{current=false}},[page,filters,refresh])
+  function applyFilters(event:FormEvent){event.preventDefault();setFilters({...draft});setPage(0)}
+  function clearFilters(){const empty={actorId:'',actorRole:'',actionType:'',entityType:'',entityId:'',fromDate:'',toDate:''};setDraft(empty);setFilters(empty);setPage(0)}
+  const eventTime=(value:string)=>new Intl.DateTimeFormat('en-BD',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Dhaka'}).format(new Date(value))
+  const actionLabel=(value:string)=>value.replaceAll('_',' ').toLowerCase().replace(/\b\w/g,char=>char.toUpperCase())
   return <main className="page-content">
     <div className="page-heading">
-      <div><span className="eyebrow">SECURITY &amp; GOVERNANCE</span><h1>Audit history</h1><p>A traceable record of administrator actions across the platform.</p></div>
-      <div className="heading-actions"><span className="total-chip"><Shield size={16}/> Admin actions</span></div>
+      <div><span className="eyebrow">SECURITY &amp; GOVERNANCE</span><h1>Audit log</h1><p>Review who changed a record, what changed and when.</p></div>
+      <div className="heading-actions"><span className="total-chip"><Shield size={16}/> Append-only history</span></div>
     </div>
     <section className="panel audit-panel">
-      <div className="panel-heading audit-heading"><div><h2>Recent activity</h2><p>Administrator changes, newest first</p></div><span className="audit-readonly"><Shield size={14}/> Read only</span></div>
-      {error ? <ErrorState message={error} onRetry={()=>{setPage(current=>current)}}/> : <div className="table-wrap">
+      <div className="panel-heading audit-heading"><div><h2>Administrative activity</h2><p>Newest records first · {result?.totalElements.toLocaleString()??'—'} records</p></div><span className="audit-readonly"><Shield size={14}/> Read only</span></div>
+      <form className="audit-filters" onSubmit={applyFilters}>
+        <label>Actor ID<input value={draft.actorId} onChange={event=>setDraft({...draft,actorId:event.target.value})} placeholder="Full user ID"/></label>
+        <label>Actor role<select value={draft.actorRole} onChange={event=>setDraft({...draft,actorRole:event.target.value})}><option value="">All roles</option>{(['ADMIN','SERVICE_MANAGER','REGIONAL_OPERATOR','SUPPORT_AGENT','PROVIDER','CUSTOMER'] as Role[]).map(role=><option key={role} value={role}>{roleLabel(role)}</option>)}</select></label>
+        <label>Action<input value={draft.actionType} onChange={event=>setDraft({...draft,actionType:event.target.value})} placeholder="Search action"/></label>
+        <label>Entity type<input value={draft.entityType} onChange={event=>setDraft({...draft,entityType:event.target.value})} placeholder="For example USER"/></label>
+        <label>Entity ID<input value={draft.entityId} onChange={event=>setDraft({...draft,entityId:event.target.value})} placeholder="Search record ID"/></label>
+        <label>From<input type="date" value={draft.fromDate} max={draft.toDate||undefined} onChange={event=>setDraft({...draft,fromDate:event.target.value})}/></label>
+        <label>To<input type="date" value={draft.toDate} min={draft.fromDate||undefined} onChange={event=>setDraft({...draft,toDate:event.target.value})}/></label>
+        <div className="audit-filter-actions"><button className="button button-primary" type="submit"><Search size={14}/>Apply filters</button><button className="button button-secondary" type="button" onClick={clearFilters}>Clear</button></div>
+      </form>
+      {error ? <ErrorState message={error} onRetry={()=>setRefresh(value=>value+1)}/> : <div className="table-wrap">
         <table className="users-table audit-table">
-          <thead><tr><th>ACTION</th><th>ADMIN ID</th><th>RECORD</th><th>CHANGE</th><th>IP ADDRESS</th><th>TIME</th></tr></thead>
+          <thead><tr><th>ACTOR</th><th>ACTION</th><th>RECORD</th><th>CHANGE</th><th>REQUEST</th><th>TIME</th><th></th></tr></thead>
           <tbody>
-            {loading && Array.from({length:5},(_,i)=><tr key={i} className="loading-row"><td><span/></td><td><span/></td><td><span/></td><td><span/></td><td><span/></td><td><span/></td></tr>)}
+            {loading && Array.from({length:5},(_,i)=><tr key={i} className="loading-row"><td><span/></td><td><span/></td><td><span/></td><td><span/></td><td><span/></td><td><span/></td><td><span/></td></tr>)}
             {!loading && result?.content.map(entry=><tr key={entry.id} className="audit-row">
-              <td className="audit-action-cell"><span className="mobile-cell-label">Action</span><span className="action-tag"><Activity size={13}/>{entry.actionType.replaceAll('_',' ').toLowerCase()}</span></td>
-              <td className="audit-actor-cell mono-cell"><span className="mobile-cell-label">Admin ID</span>{entry.actorId.slice(0,8)}…</td>
+              <td className="audit-actor-cell"><span className="mobile-cell-label">Actor</span><b className="audit-role">{entry.actorRole?roleLabel(entry.actorRole as Role):'Role unavailable'}</b><small className="entity-id">{entry.actorId}</small></td>
+              <td className="audit-action-cell"><span className="mobile-cell-label">Action</span><span className="action-tag"><Activity size={13}/>{actionLabel(entry.actionType)}</span></td>
               <td className="audit-record-cell"><span className="mobile-cell-label">Record</span><b>{entry.entityType}</b><small className="entity-id">{entry.entityId}</small></td>
               <td className="audit-change-cell"><span className="mobile-cell-label">Change</span><span className="change-copy">{entry.previousValue ?? '—'} <ArrowRight size={13}/> {entry.newValue ?? '—'}</span></td>
-              <td className="audit-ip-cell mono-cell"><span className="mobile-cell-label">IP address</span>{entry.remoteAddress ?? 'Not recorded'}</td>
-              <td className="audit-time-cell date-cell"><span className="mobile-cell-label">Time</span>{formatDate(entry.occurredAt)}</td>
+              <td className="audit-ip-cell mono-cell"><span className="mobile-cell-label">IP / device</span>{entry.remoteAddress??'IP unavailable'}<small className="audit-device-hint">{entry.userAgent?'Device details recorded':'Device details unavailable'}</small></td>
+              <td className="audit-time-cell date-cell"><span className="mobile-cell-label">Time</span>{eventTime(entry.occurredAt)}</td>
+              <td><button className="audit-review-button" onClick={()=>setSelected(entry)}>Details</button></td>
             </tr>)}
-            {!loading && result?.content.length===0 && <tr className="empty-row"><td colSpan={6}><div className="empty-state"><div className="empty-icon"><Activity size={20}/></div><b>No admin activity yet</b><p>Actions will appear here once administrators update platform records.</p></div></td></tr>}
+            {!loading && result?.content.length===0 && <tr className="empty-row"><td colSpan={7}><div className="empty-state"><div className="empty-icon"><Activity size={20}/></div><b>No matching audit records</b><p>Try another actor, action or date range.</p></div></td></tr>}
           </tbody>
         </table>
       </div>}
       {result && !error && <div className="table-footer"><span>{result.totalElements.toLocaleString()} audit records</span><div className="pagination"><button disabled={result.first||loading} aria-label="Previous page" onClick={()=>setPage(p=>Math.max(0,p-1))}><ChevronLeft size={17}/></button><span>Page {result.totalPages===0?0:result.number+1} of {result.totalPages}</span><button disabled={result.last||loading} aria-label="Next page" onClick={()=>setPage(p=>p+1)}><ChevronRight size={17}/></button></div></div>}
     </section>
-    <div className="table-footnote"><Shield size={15}/> Audit records are available for review and are not editable through this workspace.</div>
+    <div className="table-footnote"><Shield size={15}/> Audit records are append-only in the application. Existing records may not include role or device details collected by newer versions.</div>
+    {selected&&<div className="modal-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)setSelected(null)}}><section className="status-dialog audit-detail-dialog" role="dialog" aria-modal="true" aria-labelledby="audit-detail-title"><div className="dialog-top"><div><span className="eyebrow">AUDIT RECORD</span><h2 id="audit-detail-title">{actionLabel(selected.actionType)}</h2></div><button className="icon-button" aria-label="Close details" onClick={()=>setSelected(null)}><X size={17}/></button></div><div className="audit-detail-grid"><div><span>Actor</span><b>{selected.actorRole?roleLabel(selected.actorRole as Role):'Role unavailable'}</b><code>{selected.actorId}</code></div><div><span>Timestamp</span><b>{eventTime(selected.occurredAt)}</b></div><div><span>Entity type</span><b>{selected.entityType}</b></div><div><span>Entity ID</span><code>{selected.entityId}</code></div><div><span>IP address</span><code>{selected.remoteAddress??'Not recorded'}</code></div><div><span>Device / client</span><code>{selected.userAgent??'Not recorded for this event'}</code></div><div className="audit-detail-value"><span>Previous value</span><pre>{selected.previousValue??'Not supplied for this action'}</pre></div><div className="audit-detail-value"><span>New value</span><pre>{selected.newValue??'Not supplied for this action'}</pre></div></div><div className="dialog-actions"><button className="button button-quiet" onClick={()=>setSelected(null)}>Close</button></div></section></div>}
   </main>
 }
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Activity, ArrowRight, Check, ChevronDown, CircleHelp, MapPin, Search, Shield, Users, X } from 'lucide-react'
-import { api, messageForError, type ProviderAreaAvailability, type ServiceAreaDashboard, type ServiceAreaOptions, type ServiceAreaRecord } from '../../api'
+import { api, messageForError, type ProviderAreaAvailability, type ServiceAreaDashboard, type ServiceAreaOptions, type ServiceAreaRecord, type ServiceCoverageStatus } from '../../api'
 
 const levelLabel: Record<ServiceAreaRecord['level'], string> = {
   COUNTRY: 'Country', DIVISION: 'Division', DISTRICT: 'District', UPAZILA_THANA: 'Upazila / Thana', UNION_WARD: 'Union / Ward', AREA_LOCALITY: 'Area / Locality',
@@ -37,7 +37,7 @@ export default function ServiceAreaManagementPage() {
   const byId = useMemo(() => new Map((dashboard?.locations ?? []).map(area => [area.locationId, area])), [dashboard])
   const rows = useMemo(() => (dashboard?.locations ?? []).filter(area => {
     const matchesQuery = !query || `${lineage(area, byId)} ${area.code}`.toLowerCase().includes(query.toLowerCase())
-    const matchesState = coverageFilter === 'ALL' || (coverageFilter === 'COVERED' ? area.covered : !area.covered)
+    const matchesState = coverageFilter === 'ALL' || area.coverageStatus === coverageFilter
     return matchesQuery && matchesState
   }), [dashboard, byId, query, coverageFilter])
 
@@ -47,8 +47,10 @@ export default function ServiceAreaManagementPage() {
     const form = new FormData(event.currentTarget)
     const reason = String(form.get('reason') || '').trim()
     try {
+      const status = String(form.get('status')) as ServiceCoverageStatus
       await api.put(`/admin/service-areas/${selected.locationId}`, {
-        active: form.get('active') === 'on',
+        status,
+        active: status === 'ACTIVE',
         managerId: String(form.get('managerId') || '') || null,
         regionalOperatorId: String(form.get('regionalOperatorId') || '') || null,
         reason,
@@ -93,12 +95,12 @@ export default function ServiceAreaManagementPage() {
     </section>
 
     <section className="users-panel service-area-panel">
-      <div className="users-toolbar service-area-toolbar"><label className="search-form"><Search size={16}/><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search location or parent" aria-label="Search service areas"/></label><label className="service-area-filter"><span className="sr-only">Filter coverage</span><select value={coverageFilter} onChange={event => setCoverageFilter(event.target.value)}><option value="ALL">All coverage</option><option value="COVERED">Covered</option><option value="UNSERVED">Unserved</option></select><ChevronDown size={14}/></label></div>
+      <div className="users-toolbar service-area-toolbar"><label className="search-form"><Search size={16}/><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search location or parent" aria-label="Search service areas"/></label><label className="service-area-filter"><span className="sr-only">Filter coverage</span><select value={coverageFilter} onChange={event => setCoverageFilter(event.target.value)}><option value="ALL">All coverage</option><option value="ACTIVE">Active</option><option value="COMING_SOON">Coming soon</option><option value="NOT_AVAILABLE">Not available</option></select><ChevronDown size={14}/></label></div>
       {error && <div className="location-error" role="alert">{error}<button className="button button-quiet" onClick={() => void load()}>Retry</button></div>}
       <div className="table-wrap"><table className="users-table service-area-table"><thead><tr><th>LOCATION</th><th>COVERAGE</th><th>PROVIDER AVAILABILITY</th><th>SERVICE MANAGER</th><th>REGIONAL OPERATOR</th><th>ACTIONS</th></tr></thead><tbody>
         {busy ? <tr className="loading-row"><td colSpan={6}>Loading service coverage…</td></tr> : rows.length ? rows.map(area => <tr className="user-row" key={area.locationId}>
           <td><div className="service-area-location"><span className="service-area-pin"><MapPin size={15}/></span><span><b>{area.name}</b><small>{levelLabel[area.level]} · {area.code}{area.coverageSourceName && area.coverageSourceName !== area.name ? ` · via ${area.coverageSourceName}` : ''}</small></span></div></td>
-          <td><span className={`service-area-state ${area.covered ? 'is-covered' : 'is-unserved'}`}><i/>{area.covered ? (area.explicitlyConfigured ? 'Explicit coverage' : 'Inherited coverage') : 'Unserved'}</span></td>
+          <td><span className={`service-area-state ${area.coverageStatus === 'ACTIVE' ? 'is-covered' : 'is-unserved'}`}><i/>{area.coverageStatus === 'ACTIVE' ? (area.explicitlyConfigured ? 'Active · explicit' : 'Active · inherited') : area.coverageStatus === 'COMING_SOON' ? 'Coming soon' : 'Not available'}</span></td>
           <td><button className="service-provider-count" onClick={() => void openProviders(area)}><Users size={15}/><b>{area.availableProviders}</b><span>of {area.assignedProviders} assigned</span><ArrowRight size={14}/></button></td>
           <td>{area.serviceManagerName || <span className="muted-value">Unassigned</span>}</td><td>{area.regionalOperatorName || <span className="muted-value">Unassigned</span>}</td>
           <td><div className="service-area-actions"><button className="button button-quiet" onClick={() => setSelected(area)}>{area.explicitlyConfigured ? 'Edit coverage' : 'Configure'}</button><button className="manager-icon-action" title="Review provider availability" aria-label={`Review providers in ${area.name}`} onClick={() => void openProviders(area)}><Users size={15}/></button></div></td>
@@ -118,8 +120,8 @@ function Metric({ label, value, detail, tone }: { label: string; value: number; 
 }
 
 function CoverageDialog({ area, options, onClose, onSave }: { area: ServiceAreaRecord; options: ServiceAreaOptions; onClose: () => void; onSave: (event: FormEvent<HTMLFormElement>) => void }) {
-  const [active, setActive] = useState(area.explicitlyConfigured ? area.explicitCoverageActive === true : area.covered)
-  return <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}><section className="status-dialog service-coverage-dialog" role="dialog" aria-modal="true" aria-labelledby="service-coverage-title"><div className="dialog-top"><span className="dialog-icon"><MapPin size={17}/></span><button className="icon-button" aria-label="Close" onClick={onClose}><X size={17}/></button></div><h2 id="service-coverage-title">Configure service coverage</h2><p>{area.name} · this rule applies here and below, until a closer rule overrides it.</p><form className="location-editor-form" onSubmit={onSave}><label className={`service-coverage-switch ${active ? 'enabled' : ''}`}><input name="active" type="checkbox" checked={active} onChange={event => setActive(event.target.checked)}/><span className="service-switch-track"/><span><b>{active ? 'Coverage active' : 'Coverage inactive'}</b><small>{active ? 'Customers may book within this location.' : 'This location will be marked unserved unless covered by a nearer active rule.'}</small></span></label><label className="dialog-label">Service manager<select name="managerId" defaultValue={area.serviceManagerId ?? ''}><option value="">No manager assigned</option>{options.managers.map(person => <option key={person.id} value={person.id}>{person.name} · {person.email}</option>)}</select></label><label className="dialog-label">Regional operator<select name="regionalOperatorId" defaultValue={area.regionalOperatorId ?? ''}><option value="">No operator assigned</option>{options.regionalOperators.map(person => <option key={person.id} value={person.id}>{person.name} · {person.email}</option>)}</select></label><label className="dialog-label">Reason for change<textarea name="reason" maxLength={500} minLength={3} required placeholder="Describe the coverage decision"/></label><div className="dialog-actions"><button type="button" className="button button-quiet" onClick={onClose}>Cancel</button><button className="button button-primary">Save coverage</button></div></form></section></div>
+  const current = area.explicitCoverageStatus ?? area.coverageStatus ?? (area.covered ? 'ACTIVE' : 'NOT_AVAILABLE')
+  return <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}><section className="status-dialog service-coverage-dialog" role="dialog" aria-modal="true" aria-labelledby="service-coverage-title"><div className="dialog-top"><span className="dialog-icon"><MapPin size={17}/></span><button className="icon-button" aria-label="Close" onClick={onClose}><X size={17}/></button></div><h2 id="service-coverage-title">Configure service coverage</h2><p>{area.name} · this rule applies here and below, until a closer rule overrides it.</p><form className="location-editor-form" onSubmit={onSave}><label className="dialog-label">Service availability<select name="status" defaultValue={current}><option value="ACTIVE">Active · customers can book</option><option value="COMING_SOON">Coming soon · not bookable</option><option value="NOT_AVAILABLE">Not available · not bookable</option></select></label><label className="dialog-label">Service manager<select name="managerId" defaultValue={area.serviceManagerId ?? ''}><option value="">No manager assigned</option>{options.managers.map(person => <option key={person.id} value={person.id}>{person.name} · {person.email}</option>)}</select></label><label className="dialog-label">Regional operator<select name="regionalOperatorId" defaultValue={area.regionalOperatorId ?? ''}><option value="">No operator assigned</option>{options.regionalOperators.map(person => <option key={person.id} value={person.id}>{person.name} · {person.email}</option>)}</select></label><label className="dialog-label">Reason for change<textarea name="reason" maxLength={500} minLength={3} required placeholder="Describe the coverage decision"/></label><div className="dialog-actions"><button type="button" className="button button-quiet" onClick={onClose}>Cancel</button><button className="button button-primary">Save coverage</button></div></form></section></div>
 }
 
 function lineage(area: ServiceAreaRecord, byId: Map<string, ServiceAreaRecord>) { const names = [area.name]; let parent = area.parentId ? byId.get(area.parentId) : undefined; while (parent) { names.unshift(parent.name); parent = parent.parentId ? byId.get(parent.parentId) : undefined } return names.join(' / ') }

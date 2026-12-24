@@ -118,17 +118,24 @@ export interface Overview {
 export interface AuditRecord {
   id: string
   actorId: string
+  actorRole: string | null
   actionType: string
   entityType: string
   entityId: string
   previousValue: string | null
   newValue: string | null
   remoteAddress: string | null
+  userAgent: string | null
   occurredAt: string
 }
 
 export type ManagerRegion = string
 export type ManagerPermission = 'BOOKINGS_VIEW' | 'BOOKINGS_MANAGE' | 'QUOTATIONS_REVIEW' | 'CUSTOMERS_VIEW' | 'PROVIDERS_VIEW' | 'COMPLAINTS_MANAGE' | 'REPORTS_VIEW'
+
+export type AccessPermission = 'USER_VIEW'|'USER_UPDATE'|'CUSTOMER_VIEW'|'PROVIDER_VIEW'|'PROVIDER_MANAGE'|'PROVIDER_VERIFY'|'BOOKING_VIEW'|'BOOKING_MANAGE'|'QUOTATION_VIEW'|'QUOTATION_MANAGE'|'SERVICE_VIEW'|'SERVICE_CREATE'|'SERVICE_UPDATE'|'PRICE_UPDATE'|'SERVICE_AREA_MANAGE'|'PAYMENT_VIEW'|'PAYMENT_RECONCILE'|'REFUND_VIEW'|'REFUND_APPROVE'|'PAYOUT_VIEW'|'PAYOUT_APPROVE'|'COMMISSION_MANAGE'|'REVIEW_MANAGE'|'DISPUTE_VIEW'|'DISPUTE_MANAGE'|'WARRANTY_MANAGE'|'PROMOTION_MANAGE'|'NOTIFICATION_MANAGE'|'SUPPORT_MANAGE'|'REPORT_VIEW'|'AUDIT_VIEW'|'LOCATION_MANAGE'|'SYSTEM_SETTINGS_MANAGE'
+export interface AccessRoleRecord { id:string; name:string; description:string|null; permissions:AccessPermission[]; assignedUsers:number; createdAt:string; updatedAt:string }
+export interface AccessPermissionRecord { code:AccessPermission; group:string; description:string }
+export interface UserAccessRoles { userId:string; roles:{roleId:string;roleName:string;permissions:AccessPermission[];assignedAt:string;assignedBy:string}[] }
 
 export interface ManagerAccount {
   id: string
@@ -161,6 +168,15 @@ export interface LocationRecord {
   createdAt: string
   updatedAt: string
 }
+export type ServiceCoverageStatus = 'ACTIVE'|'COMING_SOON'|'NOT_AVAILABLE'
+export interface PublicLocation {
+  id: string
+  parentId: string | null
+  name: string
+  code: string
+  level: LocationLevel
+  serviceStatus: ServiceCoverageStatus
+}
 
 export interface ServiceAreaRecord {
   locationId: string
@@ -171,6 +187,8 @@ export interface ServiceAreaRecord {
   locationActive: boolean
   explicitlyConfigured: boolean
   explicitCoverageActive: boolean | null
+  explicitCoverageStatus: ServiceCoverageStatus | null
+  coverageStatus: ServiceCoverageStatus
   covered: boolean
   coverageSourceLocationId: string | null
   coverageSourceName: string | null
@@ -218,6 +236,8 @@ export interface ManagedService {
   excludedTasks:string[]
   requirements:string[]
   warrantyEligible:boolean
+  warrantyDurationDays:number|null
+  warrantyTerms:string|null
   active:boolean
   createdAt:string
   updatedAt:string
@@ -251,6 +271,33 @@ export interface PricingServiceSummary {
   nextVersion: PricingVersion | null
   versionCount: number
 }
+export type BookingStatus = 'PENDING' | 'CONFIRMED' | 'PROVIDER_ASSIGNED' | 'PROVIDER_ON_THE_WAY' | 'ARRIVED' | 'IN_PROGRESS' | 'COMPLETED' | 'CUSTOMER_CONFIRMED' | 'CLOSED' | 'CANCELLED' | 'REJECTED' | 'EXPIRED' | 'DISPUTED' | 'ACTIVE'
+export interface AdminBooking {
+  id: string
+  bookingReference: string
+  customerId: string
+  customerName: string | null
+  customerEmail: string | null
+  providerId: string | null
+  providerName: string | null
+  providerEmail: string | null
+  serviceId: string
+  serviceName: string | null
+  locationId: string
+  locationName: string | null
+  serviceAddress: string
+  scheduledAt: string
+  bookingValue: number
+  status: BookingStatus
+  delayed: boolean
+  cancellationReason: string | null
+  disputeSummary: string | null
+  createdAt: string
+  updatedAt: string
+}
+export interface BookingDashboard { total: number; pending: number; confirmed: number; active: number; completed: number; cancelled: number; disputed: number; delayed: number }
+export interface BookingStatusHistory { id: string; previousStatus: BookingStatus | null; newStatus: BookingStatus; reason: string; changedBy: string; source: string; occurredAt: string }
+export interface BookingAdminNote { id: string; authorId: string; authorName: string | null; note: string; createdAt: string }
 export interface ServiceCategory {
   id:string
   parentId:string|null

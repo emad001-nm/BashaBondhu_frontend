@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, BadgeCheck, BriefcaseBusiness, ChevronLeft, ChevronRight, CirclePlus, ClipboardList, Clock3, Pencil, Search, Shield, ShieldCheck, ToggleLeft, ToggleRight, X } from 'lucide-react'
+import { ArrowRight, BadgeCheck, BriefcaseBusiness, ChevronLeft, ChevronRight, CirclePlus, ClipboardList, Clock3, Pencil, Search, Shield, ToggleLeft, ToggleRight, X } from 'lucide-react'
 import { api, messageForError, type ManagedService, type Page, type PricingMethod, type ServiceCategory } from '../../api'
 
 const pricingNames: Record<PricingMethod, string> = {
@@ -61,7 +61,6 @@ export default function ServiceManagementPage() {
       includedTasks: lines(form.get('includedTasks')),
       excludedTasks: lines(form.get('excludedTasks')),
       requirements: lines(form.get('requirements')),
-      warrantyEligible: form.get('warrantyEligible') === 'on',
     }
     try {
       if (draft) await api.put(`/admin/services/${draft.id}`, body)
@@ -110,7 +109,7 @@ export default function ServiceManagementPage() {
           <td><span className="service-category-pill">{readable(service.categorySlug)}</span></td>
           <td><span className="service-price-cell">{service.startingPrice == null ? 'Price on request' : `৳${Number(service.startingPrice).toLocaleString('en-BD')}`}</span><small className="service-pricing-method">{pricingNames[service.pricingMethod]}</small></td>
           <td><span className="service-duration-cell">{service.estimatedMinutes ? <><Clock3 size={13}/>{service.estimatedMinutes} min</> : 'Not set'}</span></td>
-          <td><span className="service-content-cell"><ClipboardList size={13}/>{service.includedTasks.length} included · {service.excludedTasks.length} excluded · {service.requirements.length} requirements</span><span className={`service-warranty-pill ${service.warrantyEligible ? 'eligible' : ''}`}>{service.warrantyEligible ? <><BadgeCheck size={12}/>Warranty eligible</> : 'Warranty not eligible'}</span></td>
+          <td><span className="service-content-cell"><ClipboardList size={13}/>{service.includedTasks.length} included · {service.excludedTasks.length} excluded · {service.requirements.length} requirements</span><span className={`service-warranty-pill ${service.warrantyEligible ? 'eligible' : ''}`}>{service.warrantyEligible ? <><BadgeCheck size={12}/>{service.warrantyDurationDays} day warranty</> : 'No warranty policy'}</span></td>
           <td><span className={`status-pill ${service.active ? 'active' : 'inactive'}`}><i/>{service.active ? 'Active' : 'Inactive'}</span></td>
           <td className="service-row-actions"><button className="manager-icon-action" title="Edit service" aria-label={`Edit ${service.name}`} onClick={() => setDraft(service)}><Pencil size={14}/></button><button className="manager-icon-action" title={service.active ? 'Deactivate' : 'Activate'} aria-label={`${service.active ? 'Deactivate' : 'Activate'} ${service.name}`} onClick={() => void changeStatus(service)}>{service.active ? <ToggleRight size={16}/> : <ToggleLeft size={16}/>}</button></td>
         </tr>) : <tr className="empty-row"><td colSpan={7}><div className="empty-state"><span className="empty-icon"><BriefcaseBusiness size={18}/></span><b>No services found</b><p>Add a service or adjust the current filters.</p><button className="button button-quiet" onClick={() => { setQuery(''); setQueryInput(''); setActive('') }}>Clear filters</button></div></td></tr>}</tbody>
@@ -128,7 +127,7 @@ function ServiceEditor({ service, categories, onClose, onSave }: { service: Mana
   const children = categories.filter(category => category.parentId !== null)
   return <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}><section className="status-dialog service-editor" role="dialog" aria-modal="true" aria-labelledby="service-editor-title">
     <div className="dialog-top"><span className="dialog-icon"><BriefcaseBusiness size={17}/></span><button className="icon-button" aria-label="Close" onClick={onClose}><X size={17}/></button></div>
-    <h2 id="service-editor-title">{service ? 'Edit service' : 'Add service'}</h2><p>Define what the customer gets, what they need to prepare, and whether this service qualifies for warranty.</p>
+    <h2 id="service-editor-title">{service ? 'Edit service' : 'Add service'}</h2><p>Define the work, customer requirements and catalogue details for this service.</p>
     <form className="service-editor-form" onSubmit={onSave}>
       <label className="dialog-label">Service category<select name="categorySlug" defaultValue={service?.categorySlug ?? ''} required><option value="" disabled>Select an active category</option>{roots.map(root => <optgroup key={root.id} label={root.name}><option value={root.slug}>{root.name}</option>{children.filter(child => child.parentId === root.id).map(child => <option key={child.id} value={child.slug}>↳ {child.name}</option>)}</optgroup>)}</select>{!categories.length && <small>Create and activate a category before adding a service. <Link to="/admin/categories">Manage categories</Link></small>}</label>
       <label className="dialog-label">Service name<input name="name" defaultValue={service?.name} maxLength={120} required/></label>
@@ -139,7 +138,7 @@ function ServiceEditor({ service, categories, onClose, onSave }: { service: Mana
       <div className="service-content-fields"><label className="dialog-label">Included tasks<textarea name="includedTasks" defaultValue={service?.includedTasks.join('\n') ?? ''} maxLength={5000} rows={4} placeholder={'Example:\nClean appliance exterior\nTest operation'}/><small>One task per line, up to 25 tasks. Tell customers exactly what the service covers.</small></label>
       <label className="dialog-label">Excluded tasks<textarea name="excludedTasks" defaultValue={service?.excludedTasks.join('\n') ?? ''} maxLength={5000} rows={4} placeholder={'Example:\nReplacement parts\nWall repair'}/><small>One exclusion per line, up to 25 items.</small></label>
       <label className="dialog-label">Customer requirements<textarea name="requirements" defaultValue={service?.requirements.join('\n') ?? ''} maxLength={5000} rows={3} placeholder={'Example:\nProvide safe access to the work area\nKeep pets away during service'}/><small>One requirement per line, up to 25 items.</small></label></div>
-      <label className="service-warranty-control"><input type="checkbox" name="warrantyEligible" defaultChecked={service?.warrantyEligible ?? false}/><span><ShieldCheck size={16}/><b>Eligible for warranty</b><small>Mark only when this service is covered by the platform warranty policy.</small></span></label>
+      <div className="service-editor-info"><BadgeCheck size={14}/>{service?.warrantyEligible?`${service.warrantyDurationDays} day warranty policy is active.`:'No warranty promise is published for this service.'} <Link to="/admin/warranty">Manage warranty policies</Link></div>
       <div className="service-editor-info"><Shield size={14}/>New services start inactive. Activating availability is a separate, audited action.</div>
       <div className="dialog-actions"><button type="button" className="button button-quiet" onClick={onClose}>Cancel</button><button className="button button-primary" disabled={!categories.length}>{service ? 'Save changes' : 'Create service'}</button></div>
     </form>
