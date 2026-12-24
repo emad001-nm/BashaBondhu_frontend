@@ -1,8 +1,13 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
 import { Activity, ArrowDown, ArrowRight, ArrowUpRight, BadgeCheck, Bell, BriefcaseBusiness, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, LayoutDashboard, LogOut, Monitor, Moon, Search, Settings, Shield, SlidersHorizontal, Sun, Users, X } from 'lucide-react'
 import { api, messageForError, type Account, type AccountStatus, type AuditRecord, type Overview, type Page, type Role } from '../../api'
 import ManagerManagementPage from './ManagerManagementPage'
+import LocationManagementPage from './LocationManagementPage'
+import ServiceManagementPage from './ServiceManagementPage'
+import ServiceCategoryManagementPage from './ServiceCategoryManagementPage'
+import ServiceAreaManagementPage from './ServiceAreaManagementPage'
+import PricingManagementPage from './PricingManagementPage'
 
 type SessionUser = { id: string; fullName: string; email: string; role: Role; emailVerified: boolean }
 type AdminPreferences = { version:3; color: 'default'|'brand'|'professional'|'teal'|'rose'|'purple'|'indigo'|'amber'|'emerald'|'cyan'|'slate'; scheme: 'auto'|'light'|'dark'; layout: 'futuristic'|'dense'|'classic'|'classy'|'compact'; sidebar:'light'|'navy' }
@@ -68,43 +73,10 @@ function useSession() {
 export function App() {
   const session = useSession()
   return <Routes>
-    <Route path="/admin/login" element={<LoginPage session={session} />} />
+    <Route path="/admin/login" element={<Navigate to="/login" replace />} />
     <Route path="/admin/*" element={session.loading ? <ScreenLoading /> : session.user?.role === 'ADMIN' ? <AdminShell user={session.user} onLogout={() => { sessionStorage.removeItem('bb_access_token'); session.setUser(null) }} /> : <Navigate to="/admin/login" replace />} />
     <Route path="*" element={<Navigate to="/admin" replace />} />
   </Routes>
-}
-
-function LoginPage({ session }: { session: ReturnType<typeof useSession> }) {
-  const navigate = useNavigate()
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  async function submit(event: FormEvent) {
-    event.preventDefault(); setBusy(true); setError('')
-    try {
-      const { data } = await api.post('/auth/login', { email, password })
-      if (data.user.role !== 'ADMIN') { setError('This account does not have administrator access.'); return }
-      sessionStorage.setItem('bb_access_token', data.accessToken)
-      session.setUser(data.user)
-      navigate('/admin', { replace: true })
-    } catch (failure) { setError(messageForError(failure)) }
-    finally { setBusy(false) }
-  }
-  return <main className="login-page">
-    <section className="login-panel">
-      <div className="brand brand-login"><span className="brand-mark">B</span><span>Basha<span>Bondhu</span></span></div>
-      <div className="login-copy"><span className="eyebrow">PLATFORM ADMINISTRATION</span><h1>Good to have you back.</h1><p>Sign in to manage the BashaBondhu platform.</p></div>
-      <form onSubmit={submit} className="login-form">
-        <label>Email address<input autoComplete="username" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="admin@bashabondhu.com" required /></label>
-        <label>Password<input autoComplete="current-password" type="password" value={password} onChange={e => setPassword(e.target.value)} required /></label>
-        {error && <p className="form-error" role="alert">{error}</p>}
-        <button className="button button-primary button-full" disabled={busy}>{busy ? 'Signing in…' : 'Sign in to admin'}</button>
-      </form>
-      <div className="login-security"><Shield size={16} /> Protected administrator access</div>
-    </section>
-    <aside className="login-aside"><div className="aside-art"><div className="art-circle circle-one"/><div className="art-circle circle-two"/><div className="art-card"><span className="art-dot"/><div><b>Service quality</b><small>Operations at a glance</small></div><ArrowUpRight size={19}/></div><div className="art-stat"><BadgeCheck size={19}/><span><b>Verified professionals</b><small>Built on trust</small></span></div></div><div className="aside-text"><span>YOUR HOME, OUR RESPONSIBILITY.</span><h2>Better home services start with thoughtful operations.</h2><p>One workspace for the people who keep every service moving.</p></div></aside>
-  </main>
 }
 
 function AdminShell({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
@@ -153,6 +125,11 @@ function AdminShell({ user, onLogout }: { user: SessionUser; onLogout: () => voi
         <Route path="customers" element={<CustomerManagementPage/>} />
         <Route path="providers" element={<ProviderManagementPage/>} />
         <Route path="provider-verification" element={<ProviderVerificationPage/>} />
+        <Route path="locations" element={<LocationManagementPage/>} />
+        <Route path="services" element={<ServiceManagementPage/>} />
+        <Route path="service-areas" element={<ServiceAreaManagementPage/>} />
+        <Route path="pricing" element={<PricingManagementPage/>} />
+        <Route path="categories" element={<ServiceCategoryManagementPage/>} />
         <Route path="managers" element={<ManagerManagementPage/>} />
         <Route path="regional-operators" element={<UsersPage initialRole="REGIONAL_OPERATOR" pageTitle="Regional operator management"/>} />
         <Route path="support-team" element={<UsersPage initialRole="SUPPORT_AGENT" pageTitle="Support team management"/>} />

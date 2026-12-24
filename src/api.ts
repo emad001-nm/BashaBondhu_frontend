@@ -127,7 +127,7 @@ export interface AuditRecord {
   occurredAt: string
 }
 
-export type ManagerRegion = 'BARISHAL' | 'CHATTOGRAM' | 'DHAKA' | 'KHULNA' | 'MYMENSINGH' | 'RAJSHAHI' | 'RANGPUR' | 'SYLHET'
+export type ManagerRegion = string
 export type ManagerPermission = 'BOOKINGS_VIEW' | 'BOOKINGS_MANAGE' | 'QUOTATIONS_REVIEW' | 'CUSTOMERS_VIEW' | 'PROVIDERS_VIEW' | 'COMPLAINTS_MANAGE' | 'REPORTS_VIEW'
 
 export interface ManagerAccount {
@@ -145,6 +145,122 @@ export interface ManagerAccount {
 
 export interface ManagerOptions {
   categorySlugs: string[]
-  regions: ManagerRegion[]
+  regions: { code: string; name: string }[]
   permissions: ManagerPermission[]
+}
+
+export type LocationLevel = 'COUNTRY'|'DIVISION'|'DISTRICT'|'UPAZILA_THANA'|'UNION_WARD'|'AREA_LOCALITY'
+export interface LocationRecord {
+  id: string
+  parentId: string | null
+  name: string
+  code: string
+  level: LocationLevel
+  active: boolean
+  regionalOperatorId: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ServiceAreaRecord {
+  locationId: string
+  parentId: string | null
+  name: string
+  code: string
+  level: LocationLevel
+  locationActive: boolean
+  explicitlyConfigured: boolean
+  explicitCoverageActive: boolean | null
+  covered: boolean
+  coverageSourceLocationId: string | null
+  coverageSourceName: string | null
+  serviceManagerId: string | null
+  serviceManagerName: string | null
+  regionalOperatorId: string | null
+  regionalOperatorName: string | null
+  assignedProviders: number
+  availableProviders: number
+}
+
+export interface ServiceAreaDashboard {
+  activeLocations: number
+  coveredLocations: number
+  unservedLeafLocations: number
+  availableProviders: number
+  locations: ServiceAreaRecord[]
+}
+
+export interface ServiceAreaOptions {
+  managers: { id: string; name: string; email: string }[]
+  regionalOperators: { id: string; name: string; email: string }[]
+}
+
+export interface ProviderAreaAvailability {
+  providerId: string
+  fullName: string
+  email: string
+  accountStatus: AccountStatus
+  assigned: boolean
+  available: boolean
+}
+
+export type PricingMethod = 'FIXED_PRICE'|'STARTING_FROM'|'QUOTATION_REQUIRED'|'INSPECTION_REQUIRED'
+export interface ManagedService {
+  id:string
+  categorySlug:string
+  name:string
+  slug:string
+  description:string
+  pricingMethod:PricingMethod
+  startingPrice:number|null
+  estimatedMinutes:number|null
+  includedTasks:string[]
+  excludedTasks:string[]
+  requirements:string[]
+  warrantyEligible:boolean
+  active:boolean
+  createdAt:string
+  updatedAt:string
+}
+export type PricingAdjustmentMode = 'FIXED_AMOUNT' | 'PERCENTAGE'
+export interface PricingAdditionalCharge { name: string; amount: number }
+export interface PricingRegionalAdjustment { locationId: string; locationName: string | null; mode: PricingAdjustmentMode; value: number; note: string | null }
+export interface PricingVersion {
+  id: string
+  serviceId: string
+  serviceName: string
+  categorySlug: string
+  effectiveFrom: string
+  lifecycle: 'CURRENT' | 'SCHEDULED' | 'SUPERSEDED' | 'CANCELLED'
+  defaultPrice: number
+  minimumPrice: number
+  startingPrice: number | null
+  inspectionFee: number | null
+  additionalCharges: PricingAdditionalCharge[]
+  regionalAdjustments: PricingRegionalAdjustment[]
+  reason: string
+  createdBy: string
+  createdAt: string
+}
+export interface PricingServiceSummary {
+  id: string
+  name: string
+  categorySlug: string
+  active: boolean
+  currentVersion: PricingVersion | null
+  nextVersion: PricingVersion | null
+  versionCount: number
+}
+export interface ServiceCategory {
+  id:string
+  parentId:string|null
+  name:string
+  slug:string
+  description:string|null
+  imageUrl:string|null
+  iconKey:string|null
+  displayOrder:number
+  active:boolean
+  createdAt:string
+  updatedAt:string
 }

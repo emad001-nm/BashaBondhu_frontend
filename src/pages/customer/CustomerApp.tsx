@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { ArrowRight, BadgeCheck, Bell, CalendarDays, ChevronDown, Clock3, Compass, House, LogOut, Search, Shield, Sparkles, UserRound, Wrench } from 'lucide-react'
 import { api, messageForError, type Page } from '../../api'
 
 type Customer = { id: string; fullName: string; email: string; role: string; emailVerified: boolean }
-type Service = { id: string; categorySlug: string; name: string; slug: string; description: string; pricingMethod: string; startingPrice: number | null; estimatedMinutes: number | null }
+type Service = { id: string; categorySlug: string; name: string; slug: string; description: string; pricingMethod: string; startingPrice: number | null; estimatedMinutes: number | null; includedTasks?: string[]; excludedTasks?: string[]; requirements?: string[]; warrantyEligible?: boolean }
 
 export default function CustomerApp() {
   const [user, setUser] = useState<Customer | null>(null)
@@ -17,36 +17,9 @@ export default function CustomerApp() {
     }).finally(() => setChecking(false))
   }, [])
   if (checking) return <main className="customer-loading"><span className="spinner"/>Loading your account…</main>
-  if (location.pathname === '/customer/login') return user?.role === 'CUSTOMER' ? <Navigate to="/customer" replace/> : <CustomerLogin onLogin={setUser}/>
-  if (!user || user.role !== 'CUSTOMER') return <Navigate to="/customer/login" replace/>
+  if (location.pathname === '/customer/login') return <Navigate to="/login" replace/>
+  if (!user || user.role !== 'CUSTOMER') return <Navigate to="/login" replace/>
   return <CustomerWorkspace user={user} onLogout={() => { sessionStorage.removeItem('bb_access_token'); setUser(null) }}/>
-}
-
-function CustomerLogin({ onLogin }: { onLogin: (user: Customer) => void }) {
-  const navigate = useNavigate()
-  const [mode, setMode] = useState<'login'|'register'>('login')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setBusy(true); setError('')
-    const values = new FormData(event.currentTarget)
-    const payload = { email: String(values.get('email') ?? '').trim(), password: String(values.get('password') ?? '') }
-    try {
-      const response = mode === 'login'
-        ? await api.post('/auth/login', payload)
-        : await api.post('/auth/register', { fullName: String(values.get('fullName') ?? '').trim(), ...payload, phone: String(values.get('phone') ?? '').trim() || null })
-      if (response.data.user.role !== 'CUSTOMER') { setError('This sign-in is for customer accounts. Use the admin workspace for administrator access.'); return }
-      sessionStorage.setItem('bb_access_token', response.data.accessToken)
-      onLogin(response.data.user)
-      navigate('/customer', { replace: true })
-    } catch (failure) { setError(messageForError(failure)) }
-    finally { setBusy(false) }
-  }
-  return <main className="customer-auth"><section className="customer-auth-card"><Link className="customer-brand" to="/customer"><span className="customer-brand-mark">B</span><span>Basha<span>Bondhu</span></span></Link><div className="customer-auth-copy"><span className="eyebrow">HOME SERVICES, MADE SIMPLE</span><h1>{mode === 'login' ? 'Welcome back.' : 'Create your account.'}</h1><p>Find trusted help for the things that make your home work.</p></div><form className="customer-auth-form" onSubmit={event => void submit(event)}>
-    {mode === 'register'&&<><label>Full name<input name="fullName" autoComplete="name" maxLength={160} required/></label><label>Phone number<input name="phone" autoComplete="tel" type="tel" placeholder="Optional"/></label></>}
-    <label>Email address<input name="email" type="email" autoComplete="email" required/></label><label>Password<input name="password" type="password" autoComplete={mode==='login'?'current-password':'new-password'} minLength={mode==='register'?12:undefined} required/>{mode==='register'&&<small>Use at least 12 characters.</small>}</label>
-    {error&&<p className="customer-form-error" role="alert">{error}</p>}<button className="customer-primary-button" disabled={busy}>{busy?'Please wait…':mode==='login'?'Sign in':'Create account'}<ArrowRight size={16}/></button>
-  </form><p className="customer-auth-switch">{mode==='login'?"New to BashaBondhu?":"Already have an account?"} <button onClick={()=>{setMode(mode==='login'?'register':'login');setError('')}}>{mode==='login'?'Create an account':'Sign in'}</button></p><div className="customer-auth-security"><Shield size={15}/>Your account details are protected.</div></section><aside className="customer-auth-art"><div className="customer-art-orbit orbit-a"/><div className="customer-art-orbit orbit-b"/><div className="customer-art-card"><span><BadgeCheck size={18}/></span><div><b>Trusted home professionals</b><small>Local help, thoughtfully matched</small></div></div><div className="customer-auth-message"><span>LESS TO WORRY ABOUT.</span><h2>Good care for the place you call home.</h2><p>Browse home services and keep your household plans in one place.</p></div></aside></main>
 }
 
 function CustomerWorkspace({ user, onLogout }: { user: Customer; onLogout: () => void }) {
@@ -98,7 +71,7 @@ function CustomerServices({services,categories,query,setQuery,loading,error}:{se
 function CustomerBookings(){return <section className="customer-booking-page"><span className="customer-empty-icon"><CalendarDays size={21}/></span><span className="eyebrow">YOUR SCHEDULE</span><h1>My bookings</h1><p>Booking history and appointment management will be available here.</p><div className="customer-booking-note"><Clock3 size={16}/>The booking service is not connected yet.</div><Link className="customer-primary-button" to="/customer/services">Explore available services <ArrowRight size={15}/></Link></section>}
 
 function CustomerSummary({label,value,note,icon,tone}:{label:string;value:string;note:string;icon:ReactNode;tone:string}){return <article className="customer-summary-card"><span className={`customer-summary-icon ${tone}`}>{icon}</span><span className="customer-summary-label">{label}</span><b>{value}</b><small>{note}</small></article>}
-function ServiceCard({service}:{service:Service}){return <article className="customer-service-card"><div className="customer-service-art"><span><Wrench size={20}/></span><small>{readable(service.categorySlug)}</small></div><div className="customer-service-copy"><h3>{service.name}</h3><p>{service.description}</p><div className="customer-service-meta"><span>{service.startingPrice==null?'Price on request':`From ৳${Number(service.startingPrice).toLocaleString('en-BD')}`}</span>{service.estimatedMinutes&&<span><Clock3 size={12}/>{service.estimatedMinutes} min</span>}</div><button className="customer-service-cta" disabled title="Online booking will be available when the booking module is connected.">Booking coming soon</button></div></article>}
+function ServiceCard({service}:{service:Service}){const hasDetails=Boolean(service.includedTasks?.length||service.excludedTasks?.length||service.requirements?.length||service.warrantyEligible);return <article className="customer-service-card"><div className="customer-service-art"><span><Wrench size={20}/></span><small>{readable(service.categorySlug)}</small></div><div className="customer-service-copy"><h3>{service.name}</h3><p>{service.description}</p><div className="customer-service-meta"><span>{service.startingPrice==null?'Price on request':`From ৳${Number(service.startingPrice).toLocaleString('en-BD')}`}</span>{service.estimatedMinutes&&<span><Clock3 size={12}/>{service.estimatedMinutes} min</span>}</div>{service.warrantyEligible&&<span className="customer-service-warranty"><BadgeCheck size={12}/>Warranty eligible</span>}{hasDetails&&<details className="customer-service-details"><summary>Service details</summary>{Boolean(service.includedTasks?.length)&&<section><b>Included</b><ul>{service.includedTasks?.map((task,index)=><li key={`included-${index}`}>{task}</li>)}</ul></section>}{Boolean(service.excludedTasks?.length)&&<section><b>Not included</b><ul>{service.excludedTasks?.map((task,index)=><li key={`excluded-${index}`}>{task}</li>)}</ul></section>}{Boolean(service.requirements?.length)&&<section><b>Before the visit</b><ul>{service.requirements?.map((item,index)=><li key={`requirement-${index}`}>{item}</li>)}</ul></section>}</details>}<button className="customer-service-cta" disabled title="Online booking will be available when the booking module is connected.">Booking coming soon</button></div></article>}
 function CustomerServiceLoading(){return <div className="customer-service-loading"><span className="spinner"/>Loading available services…</div>}
 function initials(name:string){return name.split(' ').filter(Boolean).slice(0,2).map(part=>part[0]).join('').toUpperCase()}
 function readable(value:string){return value.toLowerCase().replaceAll('_',' ').replace(/\b\w/g,letter=>letter.toUpperCase())}
