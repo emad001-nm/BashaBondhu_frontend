@@ -4,9 +4,19 @@ import { api, messageForError, type AccountStatus, type AuditRecord, type Manage
 
 const statusOptions: AccountStatus[] = ['ACTIVE', 'INACTIVE', 'SUSPENDED', 'PENDING_VERIFICATION']
 const permissionLabels: Record<ManagerPermission, string> = {
-  BOOKINGS_VIEW: 'View bookings', BOOKINGS_MANAGE: 'Manage bookings', QUOTATIONS_REVIEW: 'Review quotations',
-  CUSTOMERS_VIEW: 'View customer records', PROVIDERS_VIEW: 'View provider records',
-  COMPLAINTS_MANAGE: 'Manage complaints', REPORTS_VIEW: 'View reports',
+  BOOKINGS_VIEW: 'View assigned bookings', BOOKINGS_MANAGE: 'Add booking management notes', BOOKING_ESCALATE: 'Escalate operational issues',
+  QUOTATIONS_REVIEW: 'Review quotations', QUOTATIONS_MONITOR: 'Monitor assigned quotations', QUOTATION_ESCALATE: 'Escalate suspicious quotations',
+  CUSTOMERS_VIEW: 'View customer records', CUSTOMER_ABUSE_ESCALATE: 'Escalate suspected account abuse',
+  PROVIDERS_VIEW: 'View provider records', PROVIDER_REVIEW_RECOMMEND: 'Recommend provider verification review',
+  PROVIDER_MISCONDUCT_ESCALATE: 'Escalate provider conduct concerns', SERVICES_VIEW: 'View assigned categories and services',
+  SERVICE_SUGGEST: 'Suggest a service', SERVICE_DESCRIPTION_UPDATE: 'Update service descriptions',
+  SERVICE_ACTIVATION_REQUEST: 'Request service activation', PRICING_VIEW: 'View assigned pricing and history',
+  PRICING_SUGGEST: 'Suggest regional pricing', PRICING_ADJUST: 'Apply authorized regional pricing',
+  SERVICE_AREAS_VIEW: 'View assigned service coverage', SERVICE_AREA_EXPANSION_RECOMMEND: 'Recommend service area expansion',
+  SCHEDULE_VIEW: 'View provider schedules', MISSED_APPOINTMENT_ESCALATE: 'Escalate repeated missed appointments',
+  COMPLAINTS_MANAGE: 'Manage complaints', COMPLAINTS_VIEW: 'View scoped complaints', COMPLAINTS_ASSIGN: 'Assign complaints to support', COMPLAINTS_NOTE: 'Add internal complaint notes', COMPLAINTS_ESCALATE: 'Escalate complaints',
+  REFUNDS_VIEW: 'View scoped refund requests', REFUNDS_RECOMMEND: 'Recommend refund decisions', REFUNDS_ESCALATE: 'Escalate refunds to finance',
+  PROVIDER_PERFORMANCE_VIEW: 'View provider performance', REVENUE_REPORT_VIEW: 'View scoped revenue reports', PROMOTIONS_VIEW: 'View eligible promotions', PROMOTION_REQUEST: 'Request local promotions', REPORTS_VIEW: 'View reports',
 }
 const readable = (value: string) => value.toLowerCase().replaceAll('_', ' ').replace(/\b\w/g, letter => letter.toUpperCase())
 

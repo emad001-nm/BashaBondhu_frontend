@@ -1,0 +1,7 @@
+export { default as CustomerWorkspace } from '../../pages/customer/CustomerApp'
+export { default as CustomerLandingPage } from '../../pages/customer/CustomerLandingPage'
+export { default as ServiceListingPage } from '../../pages/customer/ServiceListingPage'
+export { default as ServiceDetailsPage } from '../../pages/customer/ServiceDetailsPage'
+export { default as ProviderSearchPage } from '../../pages/customer/ProviderSearchPage'
+export { default as ProviderProfilePage } from '../../pages/customer/ProviderProfilePage'
+export { default as BookingPage } from '../../pages/customer/BookingPage'

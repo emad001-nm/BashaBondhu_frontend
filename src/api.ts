@@ -11,28 +11,38 @@ api.interceptors.request.use((config) => {
   return config
 })
 
+let sessionCheck: Promise<boolean> | null = null
+
 api.interceptors.response.use((response) => response, async (error) => {
   if (axios.isAxiosError(error) && error.response?.status === 401) {
     const requestUrl = error.config?.url ?? ''
-    const isAdminPage = window.location.pathname.startsWith('/admin') && window.location.pathname !== '/admin/login'
-    if (!isAdminPage || requestUrl.includes('/auth/me')) {
-      sessionStorage.removeItem('bb_access_token')
-      if (isAdminPage) window.location.replace('/admin/login')
+    const currentPath = window.location.pathname
+    const isAdminPage = currentPath.startsWith('/admin') && currentPath !== '/admin/login'
+    if (requestUrl.includes('/auth/me') || requestUrl.includes('/auth/login') || requestUrl.includes('/auth/register')) {
+      if (requestUrl.includes('/auth/me')) sessionStorage.removeItem('bb_access_token')
       return Promise.reject(error)
     }
 
-    // A module endpoint can reject independently. Only end the admin session
-    // after the same bearer token also fails the authenticated account check.
     const token = sessionStorage.getItem('bb_access_token')
-    if (!token) {
-      window.location.replace('/admin/login')
-      return Promise.reject(error)
+    if (!token) return Promise.reject(error)
+
+    // A 401 from one module can also mean an endpoint-specific auth issue.
+    // Confirm the bearer token itself before clearing the user's session.
+    if (!sessionCheck) {
+      sessionCheck = axios.get(`${api.defaults.baseURL}/auth/me`, {
+        headers: { Authorization: `Bearer ${token}` },
+      }).then(() => true).catch(() => false).finally(() => { sessionCheck = null })
     }
-    try {
-      await axios.get(`${api.defaults.baseURL}/auth/me`, { headers: { Authorization: `Bearer ${token}` } })
-    } catch {
+    const sessionIsValid = await sessionCheck
+    if (!sessionIsValid) {
       sessionStorage.removeItem('bb_access_token')
-      window.location.replace('/admin/login')
+      if (isAdminPage) {
+        window.location.replace('/admin/login')
+      } else if (currentPath !== '/' && currentPath !== '/login') {
+        sessionStorage.setItem('bb_session_expired_notice', '1')
+        sessionStorage.setItem('bb_resume_after_login', `${currentPath}${window.location.search}${window.location.hash}`)
+        window.location.replace('/?auth=login')
+      }
     }
   }
   return Promise.reject(error)
@@ -41,8 +51,10 @@ api.interceptors.response.use((response) => response, async (error) => {
 export function messageForError(error: unknown): string {
   if (axios.isAxiosError(error)) {
     return error.response?.data?.message ?? (error.response?.status === 401
-      ? 'Your session expired. Sign in again.'
-      : 'The request could not be completed. Please try again.')
+      ? 'Your session is no longer valid. Sign in again to continue.'
+      : error.response?.status === 403
+        ? 'Your account does not have permission for this action. Ask an administrator to review your access.'
+        : 'The request could not be completed. Please try again.')
   }
   return 'Something went wrong. Please try again.'
 }
@@ -130,7 +142,7 @@ export interface AuditRecord {
 }
 
 export type ManagerRegion = string
-export type ManagerPermission = 'BOOKINGS_VIEW' | 'BOOKINGS_MANAGE' | 'QUOTATIONS_REVIEW' | 'CUSTOMERS_VIEW' | 'PROVIDERS_VIEW' | 'COMPLAINTS_MANAGE' | 'REPORTS_VIEW'
+export type ManagerPermission = 'BOOKINGS_VIEW' | 'BOOKINGS_MANAGE' | 'BOOKING_ESCALATE' | 'QUOTATIONS_REVIEW' | 'QUOTATIONS_MONITOR' | 'QUOTATION_ESCALATE' | 'CUSTOMERS_VIEW' | 'CUSTOMER_ABUSE_ESCALATE' | 'PROVIDERS_VIEW' | 'PROVIDER_REVIEW_RECOMMEND' | 'PROVIDER_MISCONDUCT_ESCALATE' | 'SERVICES_VIEW' | 'SERVICE_SUGGEST' | 'SERVICE_DESCRIPTION_UPDATE' | 'SERVICE_ACTIVATION_REQUEST' | 'PRICING_VIEW' | 'PRICING_SUGGEST' | 'PRICING_ADJUST' | 'SERVICE_AREAS_VIEW' | 'SERVICE_AREA_EXPANSION_RECOMMEND' | 'SCHEDULE_VIEW' | 'MISSED_APPOINTMENT_ESCALATE' | 'COMPLAINTS_MANAGE' | 'COMPLAINTS_VIEW' | 'COMPLAINTS_ASSIGN' | 'COMPLAINTS_NOTE' | 'COMPLAINTS_ESCALATE' | 'REFUNDS_VIEW' | 'REFUNDS_RECOMMEND' | 'REFUNDS_ESCALATE' | 'PROVIDER_PERFORMANCE_VIEW' | 'REVENUE_REPORT_VIEW' | 'PROMOTIONS_VIEW' | 'PROMOTION_REQUEST' | 'REPORTS_VIEW'
 
 export type AccessPermission = 'USER_VIEW'|'USER_UPDATE'|'CUSTOMER_VIEW'|'PROVIDER_VIEW'|'PROVIDER_MANAGE'|'PROVIDER_VERIFY'|'BOOKING_VIEW'|'BOOKING_MANAGE'|'QUOTATION_VIEW'|'QUOTATION_MANAGE'|'SERVICE_VIEW'|'SERVICE_CREATE'|'SERVICE_UPDATE'|'PRICE_UPDATE'|'SERVICE_AREA_MANAGE'|'PAYMENT_VIEW'|'PAYMENT_RECONCILE'|'REFUND_VIEW'|'REFUND_APPROVE'|'PAYOUT_VIEW'|'PAYOUT_APPROVE'|'COMMISSION_MANAGE'|'REVIEW_MANAGE'|'DISPUTE_VIEW'|'DISPUTE_MANAGE'|'WARRANTY_MANAGE'|'PROMOTION_MANAGE'|'NOTIFICATION_MANAGE'|'SUPPORT_MANAGE'|'REPORT_VIEW'|'AUDIT_VIEW'|'LOCATION_MANAGE'|'SYSTEM_SETTINGS_MANAGE'
 export interface AccessRoleRecord { id:string; name:string; description:string|null; permissions:AccessPermission[]; assignedUsers:number; createdAt:string; updatedAt:string }
@@ -294,6 +306,11 @@ export interface AdminBooking {
   disputeSummary: string | null
   createdAt: string
   updatedAt: string
+  specialInstructions?: string | null
+  problemTitle?: string | null
+  problemDescription?: string | null
+  requestExpiresAt?: string | null
+  bookingMethod?: 'INSTANT_BOOKING'|'REQUEST_QUOTATION'
 }
 export interface BookingDashboard { total: number; pending: number; confirmed: number; active: number; completed: number; cancelled: number; disputed: number; delayed: number }
 export interface BookingStatusHistory { id: string; previousStatus: BookingStatus | null; newStatus: BookingStatus; reason: string; changedBy: string; source: string; occurredAt: string }
@@ -310,4 +327,13 @@ export interface ServiceCategory {
   active:boolean
   createdAt:string
   updatedAt:string
+}
+export interface ProviderCapability {
+  id:string; providerId:string; serviceId:string; serviceName:string|null; categorySlug:string|null
+  experienceYears:number; proposedPrice:number|null; enabled:boolean; status:'PENDING'|'APPROVED'|'REJECTED'
+  decisionReason:string|null; updatedAt:string
+}
+export interface ProviderServiceArea {
+  locationId:string; parentId:string|null; name:string; code:string; level:LocationLevel
+  coverageStatus:ServiceCoverageStatus; selected:boolean; available:boolean; travelDistanceKm:number|null
 }

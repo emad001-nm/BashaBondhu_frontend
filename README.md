@@ -13,7 +13,7 @@ Implemented screens:
 - Customer home dashboard with account summary, searchable live service catalogue and booking-history empty states.
 - Dedicated manager-management screen with category, division and permission assignments.
 - Quotation review workspace with acceptance, expiry and complaint summaries, policy controls, reference/status filters and service-baseline price flags.
-- Payment review workspace with transaction/reference search, status filters, callback duplicate visibility and append-only reconciliation notes.
+- Payment review workspace with cash-after-service entries, unpaid booking totals, status history, callback duplicate visibility and append-only reconciliation notes. Card and mobile-wallet gateways remain unconnected until credentials and callback verification are configured.
 - Commission workspace with effective-dated platform, service and provider rule versions, explicit calculation policy, earnings report and immutable commission ledger.
 - Payout workspace with provider balance review, masked payout information verification, audited decisions and payout history.
 - Refund workspace with refund evidence preview, dispute/evidence review notes, guarded status transitions and audited execution references.
@@ -22,7 +22,7 @@ Implemented screens:
 - Warranty workspace with effective service policies, customer claim review and reasoned claim decisions.
 - Coupon workspace with discount rules, minimum booking amount, usage caps, service/location eligibility and campaign dates.
 - Notification workspace with announcements, event/channel rules, message templates and delivery status records.
-- Booking and quotation administrative changes require a reason and are recorded in backend audit history.
+- Booking detail review includes audited before/after service evidence previews. Booking and quotation administrative changes require a reason and are recorded in backend audit history.
 
 The client gate is only for navigation. The backend enforces admin access on every admin endpoint. Customer review/report submission and provider response submission are not yet connected, so this workspace may show no records until those flows are added. Recent-review activity signals are investigative prompts only; admins make and record all moderation decisions.
 # Support management

@@ -2,13 +2,13 @@ import {useCallback,useEffect,useState,type FormEvent,type ReactNode} from 'reac
 import {AlertCircle,ArrowRight,BadgeCheck,Building2,CheckCircle2,ChevronLeft,ChevronRight,Clock3,FileClock,History,LockKeyhole,RefreshCw,Search,Shield,X} from 'lucide-react'
 import {api,messageForError,type Page} from '../../api'
 
-type Status='REQUESTED'|'APPROVED'|'REJECTED'|'PROCESSING'|'COMPLETED'
+type Status='REQUESTED'|'UNDER_REVIEW'|'APPROVED'|'REJECTED'|'PROCESSING'|'PAID'|'COMPLETED'
 type InfoStatus='UNVERIFIED'|'VERIFIED'|'NEEDS_UPDATE'
 type Payout={id:string;requestReference:string;providerId:string;providerName:string|null;providerEmail:string|null;amount:number;currency:string;payoutMethod:string;accountHolder:string;destinationMasked:string;informationStatus:InfoStatus;status:Status;transferReference:string|null;createdAt:string;updatedAt:string}
 type Summary={total:number;requested:number;approved:number;rejected:number;processing:number;completed:number}
 type Balance={providerId:string;providerName:string;currency:string;commissionEarnings:number;paidOut:number;reserved:number;available:number}
 type HistoryRow={id:string;previousStatus:Status|null;newStatus:Status;reason:string;transferReference:string|null;changedBy:string;occurredAt:string}
-const names:Record<Status,string>={REQUESTED:'Requested',APPROVED:'Approved',REJECTED:'Rejected',PROCESSING:'Processing',COMPLETED:'Completed'}
+const names:Record<Status,string>={REQUESTED:'Requested',UNDER_REVIEW:'Under review',APPROVED:'Approved',REJECTED:'Rejected',PROCESSING:'Processing',PAID:'Paid',COMPLETED:'Paid'}
 const infoNames:Record<InfoStatus,string>={UNVERIFIED:'Needs review',VERIFIED:'Verified',NEEDS_UPDATE:'Update needed'}
 const money=(value:number,currency:string)=>new Intl.NumberFormat('en-BD',{style:'currency',currency,maximumFractionDigits:2}).format(value)
 const dateTime=(value:string)=>new Intl.DateTimeFormat('en-BD',{dateStyle:'medium',timeStyle:'short'}).format(new Date(value))
