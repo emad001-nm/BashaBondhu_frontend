@@ -1,7 +1,8 @@
 import { lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
-import { Activity, ArrowDown, ArrowRight, ArrowUpRight, BadgeCheck, Bell, BriefcaseBusiness, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, LayoutDashboard, LogOut, Menu, Monitor, Moon, Search, Settings, Shield, SlidersHorizontal, Sun, Users, X } from 'lucide-react'
+import { Activity, ArrowDown, ArrowRight, ArrowUpRight, BadgeCheck, Bell, BriefcaseBusiness, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, LayoutDashboard, LogOut, Menu, Search, Settings, Shield, SlidersHorizontal, Users, X } from 'lucide-react'
 import { api, messageForError, type Account, type AccountStatus, type AuditRecord, type Overview, type Page, type Role } from '../../api'
+import { DashboardAppearancePanel, useDashboardPreferences } from '../../DashboardAppearance'
 const ManagerManagementPage = lazy(() => import('./ManagerManagementPage'))
 const LocationManagementPage = lazy(() => import('./LocationManagementPage'))
 const ServiceManagementPage = lazy(() => import('./ServiceManagementPage'))
@@ -25,9 +26,6 @@ const SystemSettingsPage = lazy(() => import('./SystemSettingsPage'))
 const RolePermissionsPage = lazy(() => import('./RolePermissionsPage'))
 
 type SessionUser = { id: string; fullName: string; email: string; role: Role; emailVerified: boolean; permissions: string[] }
-type AdminPreferences = { version:3; color: 'default'|'brand'|'professional'|'teal'|'rose'|'purple'|'indigo'|'amber'|'emerald'|'cyan'|'slate'; scheme: 'auto'|'light'|'dark'; layout: 'futuristic'|'dense'|'classic'|'classy'|'compact'; sidebar:'light'|'navy' }
-const defaultAdminPreferences: AdminPreferences = { version:3, color:'teal', scheme:'light', layout:'classic', sidebar:'navy' }
-
 const adminNavGroups = [
   { label: 'OVERVIEW', items: [{ key: 'overview', label: 'Dashboard', icon: <LayoutDashboard size={18}/> }] },
   { label: 'OPERATIONS', items: [
@@ -115,21 +113,7 @@ function AdminShell({ user, onLogout }: { user: SessionUser; onLogout: () => voi
   const [globalSearchOpen,setGlobalSearchOpen]=useState(false)
   const [globalSearch,setGlobalSearch]=useState('')
   const [collapsedGroups,setCollapsedGroups]=useState<Record<string,boolean>>({})
-  const [preferences,setPreferences]=useState<AdminPreferences>(()=>{
-    try{const saved=JSON.parse(localStorage.getItem('bb_admin_preferences')||'{}');if(saved.version===3)return {...defaultAdminPreferences,...saved};const migratedColor=saved.color==='blue'?'brand':saved.color==='violet'?'purple':saved.color;return {...defaultAdminPreferences,color:(migratedColor??defaultAdminPreferences.color) as AdminPreferences['color'],scheme:'light',sidebar:'navy',layout:(['futuristic','dense','classic','classy','compact'].includes(saved.layout)?saved.layout:defaultAdminPreferences.layout) as AdminPreferences['layout']}}catch{return defaultAdminPreferences}
-  })
-  useEffect(()=>{
-    document.documentElement.dataset.adminColor=preferences.color
-    document.documentElement.dataset.adminScheme=preferences.scheme
-    document.documentElement.dataset.adminLayout=preferences.layout
-    document.documentElement.dataset.adminSidebar=preferences.sidebar
-    localStorage.setItem('bb_admin_preferences',JSON.stringify(preferences))
-    const media=window.matchMedia('(prefers-color-scheme: dark)')
-    const syncScheme=()=>{document.documentElement.dataset.adminEffectiveScheme=preferences.scheme==='auto'?(media.matches?'dark':'light'):preferences.scheme}
-    syncScheme()
-    media.addEventListener('change',syncScheme)
-    return ()=>media.removeEventListener('change',syncScheme)
-  },[preferences])
+  const [preferences,setPreferences,preferenceScope,setPreferenceScope]=useDashboardPreferences('ADMIN')
   const active = location.pathname === '/admin' ? 'overview' : location.pathname.split('/')[2] || 'overview'
   const title = adminSectionTitles[active] ?? 'Admin workspace'
   const visibleNavGroups=adminNavGroups.map(group=>({...group,items:group.items.filter(item=>user.role==='ADMIN'||hasSectionPermission(item.key,user.permissions))})).filter(group=>group.items.length>0)
@@ -185,16 +169,8 @@ function AdminShell({ user, onLogout }: { user: SessionUser; onLogout: () => voi
       </Routes>
       <footer className="footer"><span>© 2026 BashaBondhu</span><span>Admin workspace <i/> System operational</span></footer>
     </div>
-    {settingsOpen&&<SettingsPanel preferences={preferences} onChange={setPreferences} onClose={()=>setSettingsOpen(false)}/>}
+    {settingsOpen&&<DashboardAppearancePanel preferences={preferences} onChange={setPreferences} scope={preferenceScope} onScopeChange={setPreferenceScope} onClose={()=>setSettingsOpen(false)}/>}
   </div>
-}
-
-function SettingsPanel({preferences,onChange,onClose}:{preferences:AdminPreferences;onChange:(value:AdminPreferences)=>void;onClose:()=>void}){
-  const colors: {id:AdminPreferences['color'];label:string;swatch:string}[]=[{id:'default',label:'Default',swatch:'#c6a126'},{id:'brand',label:'Brand',swatch:'#2389cf'},{id:'professional',label:'Professional',swatch:'#252a32'},{id:'teal',label:'Teal',swatch:'#119b8e'},{id:'rose',label:'Rose',swatch:'#e11d48'},{id:'purple',label:'Purple',swatch:'#9333ea'},{id:'indigo',label:'Indigo',swatch:'#4f46e5'},{id:'amber',label:'Amber',swatch:'#f59e0b'},{id:'emerald',label:'Emerald',swatch:'#10b981'},{id:'cyan',label:'Cyan',swatch:'#06b6d4'},{id:'slate',label:'Slate',swatch:'#64748b'}]
-  const schemes: {id:AdminPreferences['scheme'];label:string;icon:ReactNode}[]=[{id:'auto',label:'Auto',icon:<Monitor size={14}/>},{id:'light',label:'Light',icon:<Sun size={14}/>},{id:'dark',label:'Dark',icon:<Moon size={14}/>}]
-  const layouts: {id:AdminPreferences['layout'];label:string}[]=[{id:'futuristic',label:'Futuristic'},{id:'dense',label:'Dense'},{id:'classic',label:'Classic'},{id:'classy',label:'Classy'},{id:'compact',label:'Compact'}]
-  const sidebars: {id:AdminPreferences['sidebar'];label:string;swatch:string}[]=[{id:'light',label:'Light',swatch:'#ffffff'},{id:'navy',label:'Navy',swatch:'#142b4a'}]
-  return <><button className="settings-scrim" aria-label="Close appearance settings" onClick={onClose}/><aside className="settings-panel" aria-label="Appearance settings"><div className="settings-panel-head"><div><span className="eyebrow">PERSONALIZE</span><h2><Settings size={17}/>Settings</h2></div><button className="icon-button" onClick={onClose} aria-label="Close settings"><X size={18}/></button></div><section className="settings-section"><h3>COLOR</h3><div className="theme-grid">{colors.map(color=><button key={color.id} className={preferences.color===color.id?'theme-choice selected':'theme-choice'} onClick={()=>onChange({...preferences,color:color.id})}><i style={{background:color.swatch}}/>{color.label}{preferences.color===color.id&&<span className="theme-check">✓</span>}</button>)}</div></section><section className="settings-section"><h3>SCHEME</h3><div className="scheme-options">{schemes.map(scheme=><button key={scheme.id} className={preferences.scheme===scheme.id?'scheme-choice selected':'scheme-choice'} onClick={()=>onChange({...preferences,scheme:scheme.id})}>{scheme.icon}{scheme.label}</button>)}</div></section><section className="settings-section"><h3>SIDEBAR</h3><div className="theme-grid sidebar-theme-grid">{sidebars.map(sidebar=><button key={sidebar.id} className={preferences.sidebar===sidebar.id?'theme-choice selected':'theme-choice'} onClick={()=>onChange({...preferences,sidebar:sidebar.id})}><i style={{background:sidebar.swatch}}/>{sidebar.label}</button>)}</div></section><section className="settings-section"><h3>LAYOUT</h3><div className="layout-grid">{layouts.map(layout=><button key={layout.id} className={preferences.layout===layout.id?'layout-choice selected':'layout-choice'} onClick={()=>onChange({...preferences,layout:layout.id})}><span className={`layout-preview preview-${layout.id}`}><i/><i/><i/><i/></span><b>{layout.label}</b></button>)}</div></section><button className="settings-reset" onClick={()=>onChange(defaultAdminPreferences)}>Reset to default</button><div className="settings-note"><Shield size={15}/> Preferences are saved in this browser.</div></aside></>
 }
 
 function OverviewPage({ user }: { user: SessionUser }) {

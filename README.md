@@ -2,6 +2,14 @@
 
 React, TypeScript and Vite admin workspace. Set `VITE_API_BASE_URL` in `.env` (see `.env.example`), start the backend, then run `npm install` and `npm run dev`.
 
+## Local and production configuration
+
+For local work, keep the API URL in the ignored `.env.local` file (the current example is in `.env.example`) and run `npm run dev`. For a production build, copy `.env.production.example` to the ignored `.env.production`, set `VITE_API_BASE_URL` to the deployed API base URL, and run `npm run build`. Vite embeds this URL in the static bundle, so never put API secrets in frontend environment files.
+
+## Deploy on Vercel
+
+Import the frontend repository in Vercel. `vercel.json` sets the Vite install/build/output settings and rewrites app routes to `index.html`, so refreshing `/admin`, `/provider`, or another nested route works. Add `VITE_API_BASE_URL` in Vercel Project Settings → Environment Variables (for example, `https://<your-render-service>.onrender.com/api/v1`) for Production, and set a separate Preview value if you have a staging API. Add the deployed Vercel origin to the Render `CORS_ALLOWED_ORIGINS` value.
+
 Implemented screens:
 
 - Administrator sign-in and role gate.

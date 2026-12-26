@@ -188,6 +188,13 @@
 .customer-auth-footer{min-height:32px;font-size:8px}
 .customer-auth-body.is-otp{padding:21px 12px 19px}
 .customer-otp-boxes{gap:7px}
+
+/* Keep saved-address autofill chrome from changing the email field appearance. */
+.customer-auth-form .customer-auth-field input:-webkit-autofill,
+.customer-auth-form .customer-auth-field input:-webkit-autofill:hover,
+.customer-auth-form .customer-auth-field input:-webkit-autofill:focus{ -webkit-text-fill-color:#233d54;caret-color:#233d54;box-shadow:0 0 0 1000px #fff inset;transition:background-color 99999s ease-out 0s; }
+.customer-auth-form .customer-auth-field input{min-width:0;max-width:100%;outline:0;appearance:none; }
+.customer-demo-logins{margin:1px 0 12px;padding:10px;border:1px solid #e5eeec;border-radius:9px;background:#f8fbfa}.customer-demo-logins>div{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:8px}.customer-demo-logins>div b{font-size:10px;color:#34556b}.customer-demo-logins>div small{font-size:8px;color:#899eaa}.customer-demo-logins nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.customer-demo-logins nav button{min-height:29px;padding:4px 5px;border:1px solid #dce9e6;border-radius:6px;background:#fff;color:#317066;font-family:inherit;font-size:9px;font-weight:650;line-height:1.2}.customer-demo-logins nav button:hover,.customer-demo-logins nav button:focus-visible{border-color:#078f84;background:#eff8f6;outline:0}
 .customer-otp-boxes input{height:46px!important;font-size:18px!important}
 @media(max-width:600px){.customer-auth-modal{width:min(420px,calc(100vw - 20px))}.customer-auth-body{width:min(320px,100%);padding:18px 10px 14px}.customer-auth-field{height:40px}.customer-auth-submit{height:39px}.customer-google-button{height:37px}.customer-auth-body.is-otp{padding:20px 10px 17px}}
 /* Wider, squarer dialog: use the available interior instead of leaving broad gutters. */

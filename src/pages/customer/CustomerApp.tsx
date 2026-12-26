@@ -55,7 +55,7 @@ function CustomerWorkspace({ user, onUserUpdate, onLogout }: { user: Customer; o
   const [accountOpen,setAccountOpen] = useState(false)
   const [collapsedNavGroups,setCollapsedNavGroups] = useState<Record<string,boolean>>({})
   const [settingsOpen,setSettingsOpen] = useState(false)
-  const [preferences,setPreferences] = useDashboardPreferences()
+  const [preferences,setPreferences,preferenceScope,setPreferenceScope] = useDashboardPreferences('CUSTOMER')
   const [query, setQuery] = useState('')
   const [headerSearchOpen,setHeaderSearchOpen] = useState(false)
   const [services, setServices] = useState<Service[]>([])
@@ -99,7 +99,7 @@ function CustomerWorkspace({ user, onUserUpdate, onLogout }: { user: Customer; o
         <Route path="security" element={<CustomerSectionPage title="Security Settings" description="Your account access is protected by your BashaBondhu sign-in." icon={<LockKeyhole size={20}/>} actionLabel="Sign out" actionPath="/customer" onAction={onLogout}/>}/>
         <Route path="*" element={<CustomerSectionPage title={activeItem.label} description="Your account information for this section will appear here." icon={<activeItem.icon size={20}/>} actionLabel="Back to overview" actionPath="/customer"/>}/>
       </Routes></main><footer className="customer-footer"><span>© 2026 BashaBondhu</span><span>Home services with care</span></footer><nav className="customer-app-bottom-nav" aria-label="Customer navigation"><Link className={active==='overview'?'active':''} to="/customer"><House size={19}/><span>Home</span></Link><Link className={active==='services'?'active':''} to="/customer/services"><Search size={19}/><span>Services</span></Link><Link className={active==='bookings'?'active':''} to="/customer/bookings"><CalendarDays size={19}/><span>Bookings</span></Link><Link className={active==='profile'?'active':''} to="/customer/profile"><UserRound size={19}/><span>Account</span></Link></nav>
-    </div>{settingsOpen&&<DashboardAppearancePanel preferences={preferences} onChange={setPreferences} onClose={()=>setSettingsOpen(false)}/>}
+    </div>{settingsOpen&&<DashboardAppearancePanel preferences={preferences} onChange={setPreferences} scope={preferenceScope} onScopeChange={setPreferenceScope} onClose={()=>setSettingsOpen(false)}/>}
   </div>
 }
 

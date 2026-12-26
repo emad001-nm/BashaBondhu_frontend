@@ -1086,6 +1086,81 @@
   font-size: 14px;
 }
 
+/* Refined desktop navigation: clear brand, balanced links and compact actions. */
+.bb-header {
+  background: rgba(255,255,255,.97);
+  border-bottom-color: #e8edf1;
+  box-shadow: 0 3px 14px rgba(16,36,58,.035);
+}
+
+.bb-header-inner {
+  height: 72px;
+  gap: clamp(14px, 1.7vw, 26px);
+}
+
+.bb-brand { gap: 11px; }
+.bb-brand-mark {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  box-shadow: 0 3px 8px rgba(16,36,58,.12);
+}
+.bb-brand-text strong { font-size: 17.5px; }
+.bb-brand-text small { font-size: 10px; letter-spacing: .005em; }
+
+.bb-nav {
+  flex: 1;
+  justify-content: center;
+  gap: 3px;
+}
+.bb-nav a {
+  position: relative;
+  padding: 9px 10px;
+  border-radius: 8px;
+  color: #536579;
+  font-size: 13px;
+  font-weight: 550;
+}
+.bb-nav a:hover { background: #f4f7f8; color: var(--bb-navy); }
+.bb-nav a.is-current {
+  background: #eef6f5;
+  color: var(--bb-teal-dark);
+  font-weight: 700;
+}
+
+.bb-header-actions { gap: 8px; }
+.bb-loc-pill,
+.bb-lang-btn {
+  height: 38px;
+  border-radius: 9px;
+  background: #fff;
+}
+.bb-loc-pill { padding-inline: 10px; }
+.bb-lang-btn { padding-inline: 11px; }
+.bb-auth-pair { gap: 7px; }
+.bb-auth-pair .bb-btn-sm {
+  min-height: 38px;
+  align-items: center;
+  padding: 0 14px;
+  border-radius: 9px;
+  font-size: 12.5px;
+}
+.bb-auth-pair .bb-btn-ghost {
+  border: 1px solid #dce5e8;
+  background: #fff;
+  color: var(--bb-navy);
+}
+.bb-auth-pair .bb-btn-ghost:hover { background: #f5f8f8; border-color: #cbd8dc; }
+.bb-auth-pair .bb-btn-primary { box-shadow: 0 3px 8px rgba(11,122,112,.14); }
+
+@media (max-width: 1180px) and (min-width: 961px) {
+  .bb-header-inner { gap: 10px; padding-inline: 22px; }
+  .bb-nav { gap: 0; }
+  .bb-nav a { padding-inline: 7px; font-size: 11.5px; }
+  .bb-header-actions { gap: 5px; }
+  .bb-loc-pill select { max-width: 83px; }
+}
+
 /* ─── Responsive Chrome ─── */
 @media (max-width: 1080px) {
   .bb-nav a {
@@ -1110,6 +1185,7 @@
 }
 
 @media (max-width: 720px) {
+  .bb-header-inner { height: 58px; }
   .bb-site {
     padding-bottom: 62px;
   }

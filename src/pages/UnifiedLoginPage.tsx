@@ -12,6 +12,8 @@ import { ManagerPricingManagement, ManagerQuotationMonitoring, ManagerScheduleMa
 import ManagerControlWorkspace from '../workspaces/service-manager/control'
 import RegionalOperatorOverview from '../workspaces/regional-operator/overview'
 import RegionalOperatorSection from '../workspaces/regional-operator/operations'
+import SupportAgentOverview from '../workspaces/support-agent/overview'
+import SupportAgentOperations, { SupportAgentDisputeManagement } from '../workspaces/support-agent/operations'
 import './provider-portfolio.css'
 
 type AuthUser = { id: string; fullName: string; email: string; phone?: string | null; role: Role; emailVerified: boolean; permissions?: string[] }
@@ -91,7 +93,7 @@ export function RoleWorkspace({ role }: { role: Exclude<Role, 'CUSTOMER' | 'ADMI
   const [user, setUser] = useState<AuthUser | null>(null)
   const [checking, setChecking] = useState(true)
   const [settingsOpen,setSettingsOpen]=useState(false)
-  const [preferences,setPreferences]=useDashboardPreferences()
+  const [preferences,setPreferences,preferenceScope,setPreferenceScope]=useDashboardPreferences(role)
   useEffect(() => {
     if (!sessionStorage.getItem('bb_access_token')) { setChecking(false); return }
     api.get<AuthUser>('/auth/me').then(({ data }) => setUser(data)).catch((failure: unknown) => {
@@ -110,11 +112,11 @@ export function RoleWorkspace({ role }: { role: Exclude<Role, 'CUSTOMER' | 'ADMI
   if (!user) return <Navigate to="/login" replace/>
   if (user.role !== role) return <Navigate to={roleDestination(user.role)} replace/>
   const signOut=()=>{sessionStorage.removeItem('bb_access_token');navigate('/login',{replace:true})}
-  const dashboard=role==='PROVIDER'?(onNavigate:(key:string)=>void)=><ProviderBookingWorkspace user={user} onNavigate={onNavigate}/>:role==='SERVICE_MANAGER'?(onNavigate:(key:string)=>void)=><ServiceManagerOverview user={user} onNavigate={onNavigate}/>:role==='REGIONAL_OPERATOR'?(onNavigate:(key:string)=>void)=><RegionalOperatorOverview user={user} onNavigate={onNavigate}/>:<RoleOverview user={user} role={role}/>
-  return <RoleDashboardShell user={user} role={role} onSignOut={signOut} settingsOpen={settingsOpen} setSettingsOpen={setSettingsOpen} preferences={preferences} setPreferences={setPreferences}>{dashboard}</RoleDashboardShell>
+  const dashboard=role==='PROVIDER'?(onNavigate:(key:string)=>void)=><ProviderBookingWorkspace user={user} onNavigate={onNavigate}/>:role==='SERVICE_MANAGER'?(onNavigate:(key:string)=>void)=><ServiceManagerOverview user={user} onNavigate={onNavigate}/>:role==='REGIONAL_OPERATOR'?(onNavigate:(key:string)=>void)=><RegionalOperatorOverview user={user} onNavigate={onNavigate}/>:role==='SUPPORT_AGENT'?(onNavigate:(key:string)=>void)=><SupportAgentOverview user={user} onNavigate={onNavigate}/>:<RoleOverview user={user} role={role}/>
+  return <RoleDashboardShell user={user} role={role} onSignOut={signOut} settingsOpen={settingsOpen} setSettingsOpen={setSettingsOpen} preferences={preferences} setPreferences={setPreferences} preferenceScope={preferenceScope} setPreferenceScope={setPreferenceScope}>{dashboard}</RoleDashboardShell>
 }
 
-function RoleDashboardShell({user,role,onSignOut,settingsOpen,setSettingsOpen,preferences,setPreferences,children}:{user:AuthUser;role:Exclude<Role,'CUSTOMER'|'ADMIN'>;onSignOut:()=>void;settingsOpen:boolean;setSettingsOpen:(open:boolean)=>void;preferences:ReturnType<typeof useDashboardPreferences>[0];setPreferences:ReturnType<typeof useDashboardPreferences>[1];children:ReactNode|((onNavigate:(key:string)=>void)=>ReactNode)}){
+function RoleDashboardShell({user,role,onSignOut,settingsOpen,setSettingsOpen,preferences,setPreferences,preferenceScope,setPreferenceScope,children}:{user:AuthUser;role:Exclude<Role,'CUSTOMER'|'ADMIN'>;onSignOut:()=>void;settingsOpen:boolean;setSettingsOpen:(open:boolean)=>void;preferences:ReturnType<typeof useDashboardPreferences>[0];setPreferences:ReturnType<typeof useDashboardPreferences>[1];preferenceScope:ReturnType<typeof useDashboardPreferences>[2];setPreferenceScope:ReturnType<typeof useDashboardPreferences>[3];children:ReactNode|((onNavigate:(key:string)=>void)=>ReactNode)}){
   const navigate=useNavigate()
   const location=useLocation()
   const [menuOpen,setMenuOpen]=useState(false)
@@ -153,6 +155,8 @@ function RoleDashboardShell({user,role,onSignOut,settingsOpen,setSettingsOpen,pr
       if (['complaints','refunds','performance','revenue','promotions'].includes(active)) return <ManagerControlWorkspace section={active as 'complaints'|'refunds'|'performance'|'revenue'|'promotions'}/>
     }
     if (active === 'overview') return typeof children === 'function' ? children(navigateSection) : children
+    if (role === 'SUPPORT_AGENT' && active === 'disputes') return <SupportAgentDisputeManagement/>
+    if (role === 'SUPPORT_AGENT' && ['assigned-tickets','all-tickets','customer-complaints','provider-complaints','payment-issues'].includes(active)) return <SupportAgentOperations key={active} section={active as 'assigned-tickets'|'all-tickets'|'customer-complaints'|'provider-complaints'|'payment-issues'}/>
     if (role === 'REGIONAL_OPERATOR' && ['locations','bookings','providers','coverage','demand','complaints','reports'].includes(active)) return <RegionalOperatorSection key={active} section={active as 'locations'|'bookings'|'providers'|'coverage'|'demand'|'complaints'|'reports'}/>
     if (role === 'PROVIDER') {
       if (active === 'skills') return <ProviderSkillsWorkspace/>
@@ -172,7 +176,7 @@ function RoleDashboardShell({user,role,onSignOut,settingsOpen,setSettingsOpen,pr
     {menuOpen&&<button className="role-dashboard-scrim" aria-label="Close navigation" onClick={()=>setMenuOpen(false)}/>}
     <aside className={`role-dashboard-sidebar ${menuOpen?'is-open':''}`}><a className="role-dashboard-brand" href="#dashboard"><span className="brand-mark">B</span><span>Basha<span>Bondhu</span><small>{roleName} workspace</small></span></a><nav className="role-dashboard-nav" aria-label={`${roleName} dashboard navigation`}>{navGroups.map(group=><section className="role-dashboard-nav-group" key={group.label}><button className="role-dashboard-nav-label" aria-expanded={!collapsedGroups[group.label]} onClick={()=>setCollapsedGroups(current=>({...current,[group.label]:!current[group.label]}))}>{group.label}<ChevronDown size={13}/></button>{!collapsedGroups[group.label]&&<div className="role-dashboard-nav-items">{group.items.map(item=><button key={item.key} type="button" className={active===item.key?'role-dashboard-link active':'role-dashboard-link'} onClick={()=>{navigateSection(item.key);setMenuOpen(false)}}>{item.icon}<span>{item.label}</span></button>)}</div>}</section>)}</nav><button className="role-dashboard-logout" onClick={onSignOut}><LogOut size={17}/>Sign out</button></aside>
     <div className="role-dashboard-main"><header className="role-dashboard-topbar"><button className="role-dashboard-menu-button" aria-label={menuOpen?'Close navigation':'Open navigation'} onClick={()=>setMenuOpen(value=>!value)}>{menuOpen?<X size={18}/>:<Menu size={18}/>}</button><div className="role-dashboard-crumb"><span>Workspace</span><i>/</i><b>{activeItem.label}</b></div><div className="role-dashboard-top-actions"><div className="role-dashboard-search-wrap"><button aria-label="Search workspace" aria-expanded={searchOpen} onClick={()=>{setSearchOpen(open=>!open);setSearchTerm('')}}><Search size={17}/></button>{searchOpen&&<div className="role-dashboard-search-popover"><label><Search size={14}/><input autoFocus value={searchTerm} onChange={event=>setSearchTerm(event.target.value)} placeholder="Find a section" onKeyDown={event=>{if(event.key==='Escape')setSearchOpen(false)}}/></label><div>{matchingItems.length?matchingItems.map(item=><button key={item.key} onClick={()=>{navigateSection(item.key);setSearchOpen(false)}}>{item.icon}<span>{item.label}</span></button>):<small>No matching sections</small>}</div></div>}</div><button aria-label="Notifications" onClick={()=>navigateSection(role==='SUPPORT_AGENT'?'notifications':'overview')}><Bell size={17}/></button><button aria-label="Appearance settings" onClick={()=>setSettingsOpen(true)}><Settings size={17}/></button><div className="account-menu-wrap"><button className="role-dashboard-user user-menu-button" aria-label="Open account menu" aria-expanded={accountOpen} onClick={()=>setAccountOpen(open=>!open)}><span>{user.fullName.split(' ').slice(0,2).map(part=>part[0]).join('').toUpperCase()}</span><div><b>{user.fullName}</b><small>{roleName}</small></div><ChevronDown size={14}/></button>{accountOpen&&<><button className="account-menu-dismiss" aria-label="Close account menu" onClick={()=>setAccountOpen(false)}/><div className="account-dropdown"><div className="account-dropdown-identity"><span>Signed in as</span><b>{user.email}</b></div><button onClick={()=>{navigateSection('profile');setAccountOpen(false)}}><UserRound size={17}/>Profile</button><button className="account-signout" onClick={onSignOut}><LogOut size={17}/>Sign out</button></div></>}</div></div></header><main className={`role-dashboard-content ${role==='PROVIDER'?'provider-dashboard-content':''}`}>{renderActiveSection()}</main></div>
-    {settingsOpen&&<DashboardAppearancePanel preferences={preferences} onChange={setPreferences} onClose={()=>setSettingsOpen(false)}/>}
+    {settingsOpen&&<DashboardAppearancePanel preferences={preferences} onChange={setPreferences} scope={preferenceScope} onScopeChange={setPreferenceScope} onClose={()=>setSettingsOpen(false)}/>}
   </div>
 }
 
