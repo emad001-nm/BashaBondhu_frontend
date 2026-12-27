@@ -181,7 +181,7 @@ function OverviewPage({ user }: { user: SessionUser }) {
   async function load() {
     setLoading(true)
     setError('')
-    try { const response = await api.get<Overview>('/admin/overview'); setData(response.data) }
+    try { const response = await api.get<Overview>('/admin/overview', { timeout: 20_000 }); setData(response.data) }
     catch (failure) { setError(messageForError(failure)) }
     finally { setLoading(false) }
   }
