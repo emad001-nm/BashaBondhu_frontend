@@ -191,7 +191,7 @@ function OverviewPage({ user }: { user: SessionUser }) {
   return <main className="page-content">
     <div className="dashboard-welcome"><div><span className="eyebrow">ADMINISTRATION / OVERVIEW</span><h1>Welcome back, {user.fullName.split(' ')[0]}.</h1><p>Your BashaBondhu workspace overview and today’s priorities.</p></div><div className="heading-date"><Clock3 size={15}/>{new Intl.DateTimeFormat('en-GB',{dateStyle:'long',timeZone:'Asia/Dhaka'}).format(new Date())}</div></div>
     <nav className="dashboard-tabs" aria-label="Dashboard sections">{tabs.map(item=><button key={item.id} className={tab===item.id?'dashboard-tab active':'dashboard-tab'} aria-current={tab===item.id?'page':undefined} onClick={()=>setTab(item.id)}>{item.label}</button>)}</nav>
-    {error ? <ErrorState message={error} onRetry={()=>void load()}/> : <>
+    {loading ? <OverviewLoading/> : error ? <ErrorState message={error} onRetry={()=>void load()}/> : <>
       {(tab==='overview'||tab==='people')&&<>
       <DashboardSection title="User statistics" detail="Accounts by role and verification status">
         <MetricCard label="Total customers" value={data?.users.customers} icon={<Users size={17}/>} tone="navy"/>
@@ -247,11 +247,15 @@ function OverviewPage({ user }: { user: SessionUser }) {
         <ChartPanel title="Payment method distribution" points={data?.charts.paymentMethods} kind="payments"/>
       </div></section>}
       <div className="data-note"><Shield size={16}/><span>{totalUsers.toLocaleString()} user accounts and {data?.platform.activeServices.toLocaleString() ?? '—'} active services are connected. Booking, finance, location, support and review data will appear when their backend modules are connected.</span><Link to="/admin/users">Manage users <ArrowRight size={14}/></Link></div>
-      {loading && <div className="dashboard-loading"><span className="spinner"/>Loading platform metrics…</div>}
     </>}
   </main>
 }
 
+function OverviewLoading() {
+  return <div className="dashboard-loading" role="status" aria-live="polite">
+    <span className="spinner"/>Loading admin overview…
+  </div>
+}
 
 function DashboardSection({ title, detail, children }: { title: string; detail: string; children: ReactNode }) {
   return <section className="dashboard-section"><div className="dashboard-section-title"><div><h2>{title}</h2><p>{detail}</p></div></div><div className="metric-grid">{children}</div></section>
