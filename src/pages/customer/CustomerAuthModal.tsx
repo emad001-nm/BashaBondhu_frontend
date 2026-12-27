@@ -63,6 +63,7 @@ export default function CustomerAuthModal({ initialMode = 'login', onClose }: { 
       setNotice('OTP verification is not available until the email verification service is connected.')
       return
     }
+    if (mode === 'login') sessionStorage.removeItem('bb_access_token')
     setBusy(true)
     try {
       const response = mode === 'login'

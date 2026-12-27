@@ -7,7 +7,27 @@ export const api = axios.create({
 
 api.interceptors.request.use((config) => {
   const token = sessionStorage.getItem('bb_access_token')
-  if (token) config.headers.Authorization = `Bearer ${token}`
+  const method = (config.method ?? 'get').toLowerCase()
+  const path = (config.url ?? '').split('?')[0].replace(/^\//, '')
+  const isPublicAuthRequest = path === 'auth/login' || path === 'auth/register'
+  const isPublicRead = method === 'get' && (
+    path.startsWith('categories') ||
+    path.startsWith('locations') ||
+    path.startsWith('services/') ||
+    path.startsWith('public/') ||
+    path === 'providers/featured' ||
+    path === 'providers/search' ||
+    /^providers\/[^/]+\/(public|profile)$/.test(path) ||
+    /^providers\/[^/]+\/portfolio\/[^/]+\/image$/.test(path)
+  )
+
+  // Do not let an expired browser session poison public homepage requests or
+  // a fresh login attempt. Protected API calls still carry the bearer token.
+  if (token && !isPublicAuthRequest && !isPublicRead) {
+    config.headers.Authorization = `Bearer ${token}`
+  } else {
+    delete config.headers.Authorization
+  }
   return config
 })
 
@@ -50,6 +70,10 @@ api.interceptors.response.use((response) => response, async (error) => {
 
 export function messageForError(error: unknown): string {
   if (axios.isAxiosError(error)) {
+    const requestUrl = error.config?.url ?? ''
+    if (error.response?.status === 401 && requestUrl.includes('/auth/login')) {
+      return 'Email or password is incorrect. Check both and try again.'
+    }
     return error.response?.data?.message ?? (error.response?.status === 401
       ? 'Your session is no longer valid. Sign in again to continue.'
       : error.response?.status === 403

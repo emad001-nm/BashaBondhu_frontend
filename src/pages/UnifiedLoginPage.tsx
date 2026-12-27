@@ -78,6 +78,7 @@ export default function UnifiedLoginPage() {
     setBusy(true)
     setError('')
     setNotice('')
+    if (mode === 'login') sessionStorage.removeItem('bb_access_token')
     try {
       const response = mode === 'login'
         ? await api.post<AuthResponse>('/auth/login', { email: email.trim(), password })

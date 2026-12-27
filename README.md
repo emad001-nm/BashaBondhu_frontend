@@ -8,7 +8,7 @@ For local work, keep the API URL in the ignored `.env.local` file (the current e
 
 ## Deploy on Vercel
 
-Import this repository into Vercel with the project root set to `BashaBondhu_frontend`. The checked-in `vercel.json` builds Vite's `dist` folder and rewrites deep links to `index.html`. Set `VITE_API_BASE_URL` to the Railway API URL ending in `/api/v1`; it is public client configuration, so do not put credentials or secrets there. Add the Vercel production and preview origins to the Railway API's `CORS_ALLOWED_ORIGINS`.
+Import the frontend GitHub repository into Vercel. If this is the standalone frontend repository, leave Root Directory as `./`; if it is inside a monorepo, select `BashaBondhu_frontend`. The checked-in `vercel.json` builds Vite's `dist` folder and rewrites deep links to `index.html`. Set `VITE_API_BASE_URL` to the Railway API URL ending in `/api/v1`; it is public client configuration, so do not put credentials or secrets there. Add the Vercel production and preview origins to the Railway API's `CORS_ALLOWED_ORIGINS`.
 
 Implemented screens:
 
