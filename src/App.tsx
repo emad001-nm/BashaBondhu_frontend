@@ -1,15 +1,27 @@
+import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
-import { AdminWorkspace } from './workspaces/admin'
-import { CustomerWorkspace, CustomerLandingPage, ServiceListingPage, ServiceDetailsPage, ProviderSearchPage, ProviderProfilePage, BookingPage } from './workspaces/customer'
-import ProviderWorkspace from './workspaces/provider'
-import ServiceManagerWorkspace from './workspaces/service-manager'
-import RegionalOperatorWorkspace from './workspaces/regional-operator'
-import SupportAgentWorkspace from './workspaces/support-agent'
+
+const AdminWorkspace = lazy(() => import('./workspaces/admin').then(module => ({ default: module.AdminWorkspace })))
+const CustomerWorkspace = lazy(() => import('./workspaces/customer').then(module => ({ default: module.CustomerWorkspace })))
+const CustomerLandingPage = lazy(() => import('./pages/customer/CustomerLandingPage'))
+const ServiceListingPage = lazy(() => import('./pages/customer/ServiceListingPage'))
+const ServiceDetailsPage = lazy(() => import('./pages/customer/ServiceDetailsPage'))
+const ProviderSearchPage = lazy(() => import('./pages/customer/ProviderSearchPage'))
+const ProviderProfilePage = lazy(() => import('./pages/customer/ProviderProfilePage'))
+const BookingPage = lazy(() => import('./pages/customer/BookingPage'))
+const ProviderWorkspace = lazy(() => import('./workspaces/provider'))
+const ServiceManagerWorkspace = lazy(() => import('./workspaces/service-manager'))
+const RegionalOperatorWorkspace = lazy(() => import('./workspaces/regional-operator'))
+const SupportAgentWorkspace = lazy(() => import('./workspaces/support-agent'))
+
+function RouteLoading() {
+  return <main className="screen-loading"><span className="spinner"/>Loading…</main>
+}
 
 export function App() {
   const location = useLocation()
-  if (location.pathname.startsWith('/admin')) return <AdminWorkspace />
-  return <Routes>
+  if (location.pathname.startsWith('/admin')) return <Suspense fallback={<RouteLoading/>}><AdminWorkspace /></Suspense>
+  return <Suspense fallback={<RouteLoading/>}><Routes>
     <Route path="/" element={<CustomerLandingPage/>} />
     <Route path="/services" element={<ServiceListingPage/>} />
     <Route path="/services/:id" element={<ServiceDetailsPage/>} />
@@ -24,5 +36,5 @@ export function App() {
     <Route path="/regional-operator/*" element={<RegionalOperatorWorkspace />} />
     <Route path="/support/*" element={<SupportAgentWorkspace />} />
     <Route path="*" element={<Navigate to="/?auth=login" replace />} />
-  </Routes>
+  </Routes></Suspense>
 }
