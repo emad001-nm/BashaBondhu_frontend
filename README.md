@@ -8,7 +8,7 @@ For local work, keep the API URL in the ignored `.env.local` file (the current e
 
 ## Deploy on Vercel
 
-Import the frontend repository in Vercel. `vercel.json` sets the Vite install/build/output settings and rewrites app routes to `index.html`, so refreshing `/admin`, `/provider`, or another nested route works. Add `VITE_API_BASE_URL` in Vercel Project Settings → Environment Variables (for example, `https://<your-render-service>.onrender.com/api/v1`) for Production, and set a separate Preview value if you have a staging API. Add the deployed Vercel origin to the Render `CORS_ALLOWED_ORIGINS` value.
+Import this repository into Vercel with the project root set to `BashaBondhu_frontend`. The checked-in `vercel.json` builds Vite's `dist` folder and rewrites deep links to `index.html`. Set `VITE_API_BASE_URL` to the Railway API URL ending in `/api/v1`; it is public client configuration, so do not put credentials or secrets there. Add the Vercel production and preview origins to the Railway API's `CORS_ALLOWED_ORIGINS`.
 
 Implemented screens:
 
