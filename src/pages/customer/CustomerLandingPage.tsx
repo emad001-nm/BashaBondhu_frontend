@@ -132,6 +132,24 @@ export default function CustomerLandingPage() {
   }, [])
 
   useEffect(() => {
+    if (!('IntersectionObserver' in window)) return
+    const cards = Array.from(document.querySelectorAll<HTMLElement>('.hp-svc-card'))
+    if (!cards.length) return
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return
+        entry.target.classList.add('hp-revealed')
+        observer.unobserve(entry.target)
+      })
+    }, { threshold: 0.12, rootMargin: '0px 0px -24px 0px' })
+    cards.forEach((card) => {
+      card.classList.add('hp-reveal-ready')
+      observer.observe(card)
+    })
+    return () => observer.disconnect()
+  }, [popularServices])
+
+  useEffect(() => {
     let live = true
     setDistrictId('')
     setDistricts([])
