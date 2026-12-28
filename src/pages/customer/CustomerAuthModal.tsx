@@ -1,10 +1,10 @@
 import { useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { ArrowLeft, Eye, EyeOff, ShieldCheck, X, Mail, LockKeyhole, UserRound, Phone } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
-import { api, messageForError, type Role } from '../../api'
+import { api, messageForError, saveFreshLoginUser, type Role } from '../../api'
 import './customer-auth-modal.css'
 
-type AuthUser = { id: string; fullName: string; email: string; role: Role; emailVerified: boolean }
+type AuthUser = { id: string; fullName: string; email: string; phone?: string | null; photoUrl?: string | null; role: Role; emailVerified: boolean; permissions?: string[] }
 type AuthResponse = { accessToken: string; user: AuthUser }
 type AuthMode = 'login' | 'register' | 'forgot' | 'otp'
 type FieldName = 'name' | 'phone' | 'email' | 'password'
@@ -70,6 +70,7 @@ export default function CustomerAuthModal({ initialMode = 'login', onClose }: { 
         ? await api.post<AuthResponse>('/auth/login', { email: cleanEmail, password })
         : await api.post<AuthResponse>('/auth/register', { fullName: name.trim(), email: cleanEmail, password, phone: phone.trim() || null })
       sessionStorage.setItem('bb_access_token', response.data.accessToken)
+      saveFreshLoginUser(response.data.accessToken, response.data.user)
       const defaultDestination = destination(response.data.user.role)
       const resumePath = sessionStorage.getItem('bb_resume_after_login')
       const rolePath = defaultDestination === '/customer' ? '/customer/' : `${defaultDestination}/`

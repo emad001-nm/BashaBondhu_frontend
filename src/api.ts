@@ -16,6 +16,34 @@ const inFlightGets = new Map<string, Promise<{ data: unknown }>>()
 const MAX_CACHE_ENTRIES = 200
 const SESSION_CACHE_PREFIX = 'bb_public_get_v1:'
 const STALE_WINDOW_MS = 10 * 60_000
+const LOGIN_USER_SNAPSHOT_KEY = 'bb_login_user_snapshot_v1'
+const LOGIN_USER_SNAPSHOT_MAX_AGE_MS = 30_000
+
+type LoginUserSnapshot = { accessToken: string; createdAt: number; user: unknown }
+
+/** Keep the account returned by a successful login ready for the first workspace render. */
+export function saveFreshLoginUser<T>(accessToken: string, user: T): void {
+  try {
+    sessionStorage.setItem(LOGIN_USER_SNAPSHOT_KEY, JSON.stringify({ accessToken, user, createdAt: Date.now() } satisfies LoginUserSnapshot))
+  } catch { /* session storage is optional */ }
+}
+
+/** Reuse only the just-authenticated user, and only while its token still matches. */
+export function readFreshLoginUser<T>(): T | null {
+  try {
+    const token = sessionStorage.getItem('bb_access_token')
+    const serialized = sessionStorage.getItem(LOGIN_USER_SNAPSHOT_KEY)
+    if (!token || !serialized) return null
+    const snapshot = JSON.parse(serialized) as LoginUserSnapshot
+    if (snapshot.accessToken !== token || Date.now() - snapshot.createdAt > LOGIN_USER_SNAPSHOT_MAX_AGE_MS) {
+      sessionStorage.removeItem(LOGIN_USER_SNAPSHOT_KEY)
+      return null
+    }
+    return snapshot.user as T
+  } catch {
+    return null
+  }
+}
 
 function buildCacheKey(url: string, params?: Record<string, unknown>): string {
   if (!params) return url

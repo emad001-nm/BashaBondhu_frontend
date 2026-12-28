@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowRight, BadgeCheck, Bell, CalendarDays, Camera, ChevronDown, Clock3, House, LogOut, MapPin, Search, Settings, UserRound, UsersRound, Wrench, X, Menu, Heart, FileText, CreditCard, Star, BellRing, MessageSquareWarning, LifeBuoy, UserCog, LockKeyhole, MapPinned, LayoutDashboard, Shield } from 'lucide-react'
-import { api, cachedGet, messageForError, type Page, type PublicLocation, type LocationLevel, type BookingStatus, type AdminBooking, type BookingStatusHistory } from '../../api'
+import { api, cachedGet, messageForError, readFreshLoginUser, type Page, type PublicLocation, type LocationLevel, type BookingStatus, type AdminBooking, type BookingStatusHistory } from '../../api'
 import { DashboardAppearancePanel, useDashboardPreferences } from '../../DashboardAppearance'
 
 type Customer = { id: string; fullName: string; email: string; phone?:string|null; photoUrl?:string|null; role: string; emailVerified: boolean }
@@ -33,11 +33,13 @@ const customerNavGroups = [
 const customerNavItems = customerNavGroups.flatMap(group => group.items)
 
 export default function CustomerApp() {
-  const [user, setUser] = useState<Customer | null>(null)
-  const [checking, setChecking] = useState(Boolean(sessionStorage.getItem('bb_access_token')))
+  const [user, setUser] = useState<Customer | null>(() => readFreshLoginUser<Customer>())
+  const [checking, setChecking] = useState(Boolean(sessionStorage.getItem('bb_access_token')) && !readFreshLoginUser<Customer>())
   const location = useLocation()
   useEffect(() => {
     if (!sessionStorage.getItem('bb_access_token')) return
+    const freshUser = readFreshLoginUser<Customer>()
+    if (freshUser) { setUser(freshUser); setChecking(false); return }
     api.get<Customer>('/auth/me').then(({ data }) => setUser(data)).catch(() => {
       sessionStorage.removeItem('bb_access_token')
     }).finally(() => setChecking(false))

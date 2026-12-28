@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import axios from 'axios'
 import { ArrowRight, ArrowUpRight, BadgeCheck, Shield, UserRound, CalendarDays, Clock3, ArrowLeft, Mail, Menu, X, Settings, Bell, BriefcaseBusiness, ClipboardList, FileText, ChartNoAxesColumn, LogOut, Search, ChevronDown, ShieldCheck, CalendarClock, Wallet, Star, Activity, CircleDollarSign, CircleCheck, UserRoundCheck } from 'lucide-react'
-import { api, messageForError, type Role, type BookingStatus, type AdminBooking, type ProviderCapability, type ProviderServiceArea, type ServiceCategory } from '../api'
+import { api, messageForError, readFreshLoginUser, saveFreshLoginUser, type Role, type BookingStatus, type AdminBooking, type ProviderCapability, type ProviderServiceArea, type ServiceCategory } from '../api'
 import { DashboardAppearancePanel, useDashboardPreferences } from '../DashboardAppearance'
 import { roleWorkspaceNavigation } from '../workspaces/shared/navigation'
 import { workspacePathForRole } from '../workspaces/shared/roles'
@@ -16,7 +16,7 @@ import SupportAgentOverview from '../workspaces/support-agent/overview'
 import SupportAgentOperations, { SupportAgentDisputeManagement } from '../workspaces/support-agent/operations'
 import './provider-portfolio.css'
 
-type AuthUser = { id: string; fullName: string; email: string; phone?: string | null; role: Role; emailVerified: boolean; permissions?: string[] }
+type AuthUser = { id: string; fullName: string; email: string; phone?: string | null; photoUrl?: string | null; role: Role; emailVerified: boolean; permissions?: string[] }
 type AuthResponse = { accessToken: string; user: AuthUser }
 
 async function uploadToCloudinary(url: string, file: File) {
@@ -84,6 +84,7 @@ export default function UnifiedLoginPage() {
         ? await api.post<AuthResponse>('/auth/login', { email: email.trim(), password })
         : await api.post<AuthResponse>('/auth/register', { fullName: fullName.trim(), email: email.trim(), password, phone: phone.trim() || null })
       sessionStorage.setItem('bb_access_token', response.data.accessToken)
+      saveFreshLoginUser(response.data.accessToken, response.data.user)
       navigate(roleDestination(response.data.user.role), { replace: true })
     } catch (failure) {
       setError(messageForError(failure))
@@ -121,12 +122,14 @@ export default function UnifiedLoginPage() {
 
 export function RoleWorkspace({ role }: { role: Exclude<Role, 'CUSTOMER' | 'ADMIN'> }) {
   const navigate = useNavigate()
-  const [user, setUser] = useState<AuthUser | null>(null)
-  const [checking, setChecking] = useState(true)
+  const [user, setUser] = useState<AuthUser | null>(() => readFreshLoginUser<AuthUser>())
+  const [checking, setChecking] = useState(() => Boolean(sessionStorage.getItem('bb_access_token')) && !readFreshLoginUser<AuthUser>())
   const [settingsOpen,setSettingsOpen]=useState(false)
   const [preferences,setPreferences,preferenceScope,setPreferenceScope]=useDashboardPreferences(role)
   useEffect(() => {
     if (!sessionStorage.getItem('bb_access_token')) { setChecking(false); return }
+    const freshUser = readFreshLoginUser<AuthUser>()
+    if (freshUser) { setUser(freshUser); setChecking(false); return }
     api.get<AuthUser>('/auth/me').then(({ data }) => setUser(data)).catch((failure: unknown) => {
       if (axios.isAxiosError(failure) && failure.response?.status === 401) {
         sessionStorage.removeItem('bb_access_token')

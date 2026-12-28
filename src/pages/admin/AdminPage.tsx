@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
 import { Activity, ArrowDown, ArrowRight, ArrowUpRight, BadgeCheck, Bell, BriefcaseBusiness, Camera, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, LayoutDashboard, LogOut, Menu, Search, Settings, Shield, SlidersHorizontal, Users, X } from 'lucide-react'
-import { api, messageForError, type Account, type AccountStatus, type AuditRecord, type Overview, type Page, type Role } from '../../api'
+import { api, messageForError, readFreshLoginUser, type Account, type AccountStatus, type AuditRecord, type Overview, type Page, type Role } from '../../api'
 import { DashboardAppearancePanel, useDashboardPreferences } from '../../DashboardAppearance'
 import AdminLoadingScreen from './AdminLoadingScreen'
 import './loading-states.css'
@@ -88,10 +88,12 @@ function hasSectionPermission(section: string, permissions: string[]) {
 }
 
 function useSession() {
-  const [user, setUser] = useState<SessionUser | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [user, setUser] = useState<SessionUser | null>(() => readFreshLoginUser<SessionUser>())
+  const [loading, setLoading] = useState(() => Boolean(sessionStorage.getItem('bb_access_token')) && !readFreshLoginUser<SessionUser>())
   useEffect(() => {
     if (!sessionStorage.getItem('bb_access_token')) { setLoading(false); return }
+    const freshUser = readFreshLoginUser<SessionUser>()
+    if (freshUser) { setUser(freshUser); setLoading(false); return }
     api.get<SessionUser>('/auth/me').then(({ data }) => setUser(data)).catch(() => {
       sessionStorage.removeItem('bb_access_token')
     }).finally(() => setLoading(false))

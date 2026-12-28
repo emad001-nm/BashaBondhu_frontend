@@ -1,5 +1,6 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { prefetchGet } from './api'
 import AdminLoadingScreen from './pages/admin/AdminLoadingScreen'
 import CustomerHomeLoading from './pages/customer/CustomerHomeLoading'
 import './pages/customer/customer-home-loading.css'
@@ -23,6 +24,19 @@ function RouteLoading({ admin = false }: { admin?: boolean }) {
 
 export function App() {
   const location = useLocation()
+  useEffect(() => {
+    if (location.pathname !== '/') return
+
+    // Start public homepage reads while the lazy landing-page chunk downloads.
+    // CustomerLandingPage uses the same cache keys, so these requests are
+    // deduplicated and its first render can read the completed responses.
+    prefetchGet('/categories', undefined, 5 * 60_000)
+    prefetchGet('/locations', { level: 'DIVISION' }, 10 * 60_000)
+    prefetchGet('/services/catalog', { size: 8, sort: 'POPULARITY' }, 60_000)
+    prefetchGet('/public/homepage-meta', undefined, 2 * 60_000)
+    const divisionId = localStorage.getItem('bb_division_id') || ''
+    prefetchGet('/providers/featured', { limit: 6, ...(divisionId ? { locationId: divisionId } : {}) }, 60_000)
+  }, [location.pathname])
   if (location.pathname.startsWith('/admin')) return <Suspense fallback={<RouteLoading admin/>}><AdminWorkspace /></Suspense>
   return <Suspense fallback={<RouteLoading/>}><Routes>
     <Route path="/" element={<Suspense fallback={<CustomerHomeLoading/>}><CustomerLandingPage/></Suspense>} />
