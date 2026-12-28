@@ -10,11 +10,11 @@ import {
   Star,
   X,
 } from 'lucide-react'
-import { api, type Page, type PublicLocation } from '../../api'
+import { cachedGet, type Page, type PublicLocation } from '../../api'
 import CustomerAuthModal from './CustomerAuthModal'
 import CustomerHeader from './CustomerHeader'
 import CustomerFooter from './CustomerFooter'
-import { formatMoney, resolveCategoryIcon, type HomepageMeta, type PublicCategory } from './homepageData'
+import { cloudinaryUrl, formatMoney, resolveCategoryIcon, type HomepageMeta, type PublicCategory } from './homepageData'
 import type { SiteLanguage } from './homepageI18n'
 import './service-listing.css'
 
@@ -85,9 +85,9 @@ export default function ServiceListingPage() {
   useEffect(() => {
     let live = true
     Promise.allSettled([
-      api.get<PublicCategory[]>('/categories'),
-      api.get<PublicLocation[]>('/locations', { params: { level: 'DIVISION' } }),
-      api.get<HomepageMeta>('/public/homepage-meta'),
+      cachedGet<PublicCategory[]>('/categories', undefined, 5 * 60_000),
+      cachedGet<PublicLocation[]>('/locations', { level: 'DIVISION' }, 10 * 60_000),
+      cachedGet<HomepageMeta>('/public/homepage-meta', undefined, 2 * 60_000),
     ]).then(([catRes, divRes, metaRes]) => {
       if (!live) return
       if (catRes.status === 'fulfilled') setAllCategories(catRes.value.data)
@@ -98,17 +98,22 @@ export default function ServiceListingPage() {
   }, [])
 
   useEffect(() => {
-    let live = true
-    setDistricts([])
     if (divisionId) {
       localStorage.setItem('bb_division_id', divisionId)
       localStorage.setItem('bb_service_location', districtId || divisionId)
-      api.get<PublicLocation[]>('/locations', { params: { level: 'DISTRICT', parentId: divisionId } })
+    }
+  }, [divisionId, districtId])
+
+  useEffect(() => {
+    let live = true
+    setDistricts([])
+    if (divisionId) {
+      cachedGet<PublicLocation[]>('/locations', { level: 'DISTRICT', parentId: divisionId }, 10 * 60_000)
         .then(({ data }) => { if (live) setDistricts(data) })
         .catch(() => {})
     }
     return () => { live = false }
-  }, [divisionId, districtId])
+  }, [divisionId])
 
   const parentCategories = useMemo(() => allCategories.filter((c) => !c.parentId), [allCategories])
   const selectedParent = useMemo(() => parentCategories.find((c) => c.slug === category) || null, [parentCategories, category])
@@ -137,21 +142,19 @@ export default function ServiceListingPage() {
     let live = true
     setLoading(true)
     setError('')
-    api.get<Page<CatalogItem>>('/services/catalog', {
-      params: {
-        ...(debouncedQuery ? { q: debouncedQuery } : {}),
-        ...(category ? { category } : {}),
-        ...(subcategory ? { subcategory } : {}),
-        ...(effectiveLocationId ? { locationId: effectiveLocationId } : {}),
-        availableOnly,
-        ...(minPrice ? { minPrice: Number(minPrice) } : {}),
-        ...(maxPrice ? { maxPrice: Number(maxPrice) } : {}),
-        ...(minRating ? { minRating: Number(minRating) } : {}),
-        sort,
-        page,
-        size: 12,
-      },
-    })
+    cachedGet<Page<CatalogItem>>('/services/catalog', {
+      ...(debouncedQuery ? { q: debouncedQuery } : {}),
+      ...(category ? { category } : {}),
+      ...(subcategory ? { subcategory } : {}),
+      ...(effectiveLocationId ? { locationId: effectiveLocationId } : {}),
+      availableOnly,
+      ...(minPrice ? { minPrice: Number(minPrice) } : {}),
+      ...(maxPrice ? { maxPrice: Number(maxPrice) } : {}),
+      ...(minRating ? { minRating: Number(minRating) } : {}),
+      sort,
+      page,
+      size: 12,
+    }, 60_000)
       .then(({ data }) => {
         if (!live) return
         setItems(data.content)
@@ -363,7 +366,7 @@ export default function ServiceListingPage() {
                       <article key={item.id} className="sl-card">
                         <div className="sl-media">
                           {item.imageUrl?.startsWith('https://') ? (
-                            <img src={item.imageUrl} alt={item.name} loading="lazy" />
+                            <img src={cloudinaryUrl(item.imageUrl, { width: 480, height: 320, crop: 'fill' })} alt={item.name} loading="lazy" decoding="async" />
                           ) : (
                             <span className="sl-icon-tile">
                               <Icon size={26} strokeWidth={1.6} />

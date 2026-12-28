@@ -3,7 +3,67 @@ import axios from 'axios'
 export const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080/api/v1',
   headers: { 'Content-Type': 'application/json' },
+  timeout: 15000,
 })
+
+interface CacheEntry {
+  data: unknown
+  expiresAt: number
+}
+
+const getCache = new Map<string, CacheEntry>()
+const inFlightGets = new Map<string, Promise<{ data: unknown }>>()
+const MAX_CACHE_ENTRIES = 120
+
+function buildCacheKey(url: string, params?: Record<string, unknown>): string {
+  if (!params) return url
+  const sorted = Object.keys(params)
+    .filter((k) => params[k] !== undefined && params[k] !== null && params[k] !== '')
+    .sort()
+    .map((k) => `${encodeURIComponent(k)}=${encodeURIComponent(String(params[k]))}`)
+    .join('&')
+  return sorted ? `${url}?${sorted}` : url
+}
+
+/**
+ * In-memory GET cache with in-flight request deduplication for public read endpoints.
+ * Makes back/forward and tab navigation feel instant while avoiding duplicate network calls.
+ */
+export async function cachedGet<T>(
+  url: string,
+  params?: Record<string, unknown>,
+  ttlMs = 60_000,
+): Promise<{ data: T }> {
+  const key = buildCacheKey(url, params)
+  const now = Date.now()
+  const hit = getCache.get(key)
+  if (hit && hit.expiresAt > now) {
+    return { data: hit.data as T }
+  }
+  const existing = inFlightGets.get(key)
+  if (existing) {
+    return existing as Promise<{ data: T }>
+  }
+  const promise = api
+    .get<T>(url, params ? { params } : undefined)
+    .then((res) => {
+      if (getCache.size >= MAX_CACHE_ENTRIES) {
+        const oldestKey = getCache.keys().next().value
+        if (oldestKey) getCache.delete(oldestKey)
+      }
+      getCache.set(key, { data: res.data, expiresAt: Date.now() + ttlMs })
+      return { data: res.data }
+    })
+    .finally(() => {
+      inFlightGets.delete(key)
+    })
+  inFlightGets.set(key, promise as Promise<{ data: unknown }>)
+  return promise
+}
+
+export function clearPublicGetCache() {
+  getCache.clear()
+}
 
 api.interceptors.request.use((config) => {
   const token = sessionStorage.getItem('bb_access_token')

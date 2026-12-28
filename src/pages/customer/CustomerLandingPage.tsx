@@ -20,12 +20,13 @@ import {
   Tag,
   Wallet,
 } from 'lucide-react'
-import { api, type Page, type PublicLocation } from '../../api'
+import { cachedGet, type Page, type PublicLocation } from '../../api'
 import CustomerAuthModal from './CustomerAuthModal'
 import CustomerHeader from './CustomerHeader'
 import CustomerFooter from './CustomerFooter'
 import BangladeshCoverageMap from './BangladeshCoverageMap'
 import {
+  cloudinaryUrl,
   formatDate,
   formatExperience,
   formatMoney,
@@ -77,10 +78,10 @@ export default function CustomerLandingPage() {
   useEffect(() => {
     let live = true
     Promise.allSettled([
-      api.get<PublicCategory[]>('/categories'),
-      api.get<PublicLocation[]>('/locations', { params: { level: 'DIVISION' } }),
-      api.get<Page<PopularCatalogItem>>('/services/catalog', { params: { size: 6, sort: 'POPULARITY' } }),
-      api.get<HomepageMeta>('/public/homepage-meta'),
+      cachedGet<PublicCategory[]>('/categories', undefined, 5 * 60_000),
+      cachedGet<PublicLocation[]>('/locations', { level: 'DIVISION' }, 10 * 60_000),
+      cachedGet<Page<PopularCatalogItem>>('/services/catalog', { size: 6, sort: 'POPULARITY' }, 60_000),
+      cachedGet<HomepageMeta>('/public/homepage-meta', undefined, 2 * 60_000),
     ]).then(([catRes, divRes, svcRes, metaRes]) => {
       if (!live) return
       if (catRes.status === 'fulfilled') {
@@ -115,7 +116,7 @@ export default function CustomerLandingPage() {
     if (divisionId) {
       localStorage.setItem('bb_division_id', divisionId)
       localStorage.setItem('bb_service_location', divisionId)
-      api.get<PublicLocation[]>('/locations', { params: { level: 'DISTRICT', parentId: divisionId } })
+      cachedGet<PublicLocation[]>('/locations', { level: 'DISTRICT', parentId: divisionId }, 10 * 60_000)
         .then(({ data }) => { if (live) setDistricts(data) })
         .catch(() => {})
     }
@@ -124,9 +125,10 @@ export default function CustomerLandingPage() {
 
   useEffect(() => {
     let live = true
-    api.get<PublicProvider[]>('/providers/featured', {
-      params: { limit: 6, ...(divisionId ? { locationId: divisionId } : {}) },
-    })
+    cachedGet<PublicProvider[]>('/providers/featured', {
+      limit: 6,
+      ...(divisionId ? { locationId: divisionId } : {}),
+    }, 60_000)
       .then(({ data }) => { if (live) setProviders(data) })
       .catch(() => { if (live) setProviders([]) })
     return () => { live = false }
@@ -248,7 +250,7 @@ export default function CustomerLandingPage() {
             </div>
             {meta?.siteInfo.homepageHeroImageUrl?.startsWith('https://') && (
               <div className="hp-photo">
-                <img src={meta.siteInfo.homepageHeroImageUrl} alt="Home service professional" fetchPriority="high" decoding="async" />
+                <img src={cloudinaryUrl(meta.siteInfo.homepageHeroImageUrl, { width: 1200, crop: 'limit' })} alt="Home service professional" fetchPriority="high" decoding="async" />
               </div>
             )}
           </div>
@@ -280,7 +282,7 @@ export default function CustomerLandingPage() {
                       onClick={() => handleCategoryClick(cat)}
                     >
                       <span className="hp-cat-icon">
-                        {cat.imageUrl?.startsWith('https://') ? <img src={cat.imageUrl} alt="" loading="lazy" /> : <Icon size={18} strokeWidth={1.8} />}
+                        {cat.imageUrl?.startsWith('https://') ? <img src={cloudinaryUrl(cat.imageUrl, { width: 96, height: 96, crop: 'fill' })} alt="" loading="lazy" decoding="async" /> : <Icon size={18} strokeWidth={1.8} />}
                       </span>
                       <b>{cat.name}</b>
                     </button>
@@ -325,7 +327,7 @@ export default function CustomerLandingPage() {
                     <Link key={svc.id} className="hp-svc-card" to={`/services/${svc.id}${divisionId ? `?locationId=${divisionId}` : ''}`}>
                       <div className="hp-svc-thumb">
                         {svc.imageUrl?.startsWith('https://') ? (
-                          <img src={svc.imageUrl} alt={svc.name} loading="lazy" />
+                          <img src={cloudinaryUrl(svc.imageUrl, { width: 480, height: 320, crop: 'fill' })} alt={svc.name} loading="lazy" decoding="async" />
                         ) : (
                           <Icon size={26} strokeWidth={1.6} />
                         )}
@@ -392,7 +394,7 @@ export default function CustomerLandingPage() {
                   <article key={pro.id} className="hp-pro-card">
                     <div className="hp-pro-top">
                       <span className="bb-pro-avatar">
-                        {pro.photoUrl ? <img src={pro.photoUrl} alt={pro.displayName} /> : initialsOf(pro.displayName)}
+                        {pro.photoUrl ? <img src={cloudinaryUrl(pro.photoUrl, { width: 160, height: 160, crop: 'fill', gravity: 'face' })} alt={pro.displayName} loading="lazy" decoding="async" /> : initialsOf(pro.displayName)}
                       </span>
                       <div>
                         <div className="bb-pro-name-row">

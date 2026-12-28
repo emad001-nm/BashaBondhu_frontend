@@ -237,3 +237,21 @@ export function formatMonthYear(iso: string, lang: 'en' | 'bn') {
     return iso
   }
 }
+
+/**
+ * Serves appropriately sized Cloudinary WebP/AVIF assets via edge transformations
+ * so icons and cards do not download full 1200-1600px images.
+ */
+export function cloudinaryUrl(
+  url: string | null | undefined,
+  options: { width: number; height?: number; crop?: 'fill' | 'limit'; gravity?: 'face' | 'auto' } = { width: 480 },
+): string {
+  if (!url) return ''
+  if (!url.includes('res.cloudinary.com') || !url.includes('/image/upload/')) return url
+  const parts = ['f_auto', 'q_auto', `w_${options.width}`]
+  if (options.height) parts.push(`h_${options.height}`)
+  parts.push(`c_${options.crop ?? (options.height ? 'fill' : 'limit')}`)
+  if (options.gravity) parts.push(`g_${options.gravity}`)
+  const transform = parts.join(',')
+  return url.replace(/\/image\/upload\/(?:[^/]*f_auto[^/]*\/)?/, `/image/upload/${transform}/`)
+}
