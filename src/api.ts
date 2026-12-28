@@ -14,6 +14,7 @@ interface CacheEntry {
 const getCache = new Map<string, CacheEntry>()
 const inFlightGets = new Map<string, Promise<{ data: unknown }>>()
 const MAX_CACHE_ENTRIES = 120
+const SESSION_CACHE_PREFIX = 'bb_public_get_v1:'
 
 function buildCacheKey(url: string, params?: Record<string, unknown>): string {
   if (!params) return url
@@ -40,6 +41,19 @@ export async function cachedGet<T>(
   if (hit && hit.expiresAt > now) {
     return { data: hit.data as T }
   }
+  try {
+    const persisted = sessionStorage.getItem(SESSION_CACHE_PREFIX + key)
+    if (persisted) {
+      const entry = JSON.parse(persisted) as CacheEntry
+      if (entry.expiresAt > now) {
+        getCache.set(key, entry)
+        return { data: entry.data as T }
+      }
+      sessionStorage.removeItem(SESSION_CACHE_PREFIX + key)
+    }
+  } catch {
+    // Storage can be disabled or full; use the network cache path below.
+  }
   const existing = inFlightGets.get(key)
   if (existing) {
     return existing as Promise<{ data: T }>
@@ -51,7 +65,9 @@ export async function cachedGet<T>(
         const oldestKey = getCache.keys().next().value
         if (oldestKey) getCache.delete(oldestKey)
       }
-      getCache.set(key, { data: res.data, expiresAt: Date.now() + ttlMs })
+      const entry = { data: res.data, expiresAt: Date.now() + ttlMs }
+      getCache.set(key, entry)
+      try { sessionStorage.setItem(SESSION_CACHE_PREFIX + key, JSON.stringify(entry)) } catch { /* session storage is optional */ }
       return { data: res.data }
     })
     .finally(() => {
@@ -63,6 +79,12 @@ export async function cachedGet<T>(
 
 export function clearPublicGetCache() {
   getCache.clear()
+  try {
+    for (let index = sessionStorage.length - 1; index >= 0; index -= 1) {
+      const key = sessionStorage.key(index)
+      if (key?.startsWith(SESSION_CACHE_PREFIX)) sessionStorage.removeItem(key)
+    }
+  } catch { /* session storage is optional */ }
 }
 
 api.interceptors.request.use((config) => {
@@ -93,7 +115,11 @@ api.interceptors.request.use((config) => {
 
 let sessionCheck: Promise<boolean> | null = null
 
-api.interceptors.response.use((response) => response, async (error) => {
+api.interceptors.response.use((response) => {
+  const method = (response.config.method ?? 'get').toLowerCase()
+  if (method !== 'get') clearPublicGetCache()
+  return response
+}, async (error) => {
   if (axios.isAxiosError(error) && error.response?.status === 401) {
     const requestUrl = error.config?.url ?? ''
     const currentPath = window.location.pathname

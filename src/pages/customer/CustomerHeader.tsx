@@ -20,7 +20,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react'
-import { api, type AdminBooking, type PublicLocation } from '../../api'
+import { api, cachedGet, type AdminBooking, type Page, type PublicLocation } from '../../api'
 import { initialsOf, type PublicAnnouncement } from './homepageData'
 import { COPY, type SiteLanguage } from './homepageI18n'
 
@@ -106,6 +106,17 @@ export default function CustomerHeader({
   const path = location.pathname
   const notifCount = announcements.length + (activeBookings > 0 ? 1 : 0)
 
+  function prefetchServices() {
+    const divisionId = localStorage.getItem('bb_division_id') || ''
+    void cachedGet<Page<unknown>>('/services/catalog', {
+      ...(divisionId ? { locationId: divisionId } : {}),
+      availableOnly: false,
+      sort: 'POPULARITY',
+      page: 0,
+      size: 12,
+    }, 60_000).catch(() => {})
+  }
+
   function signOut() {
     sessionStorage.removeItem('bb_access_token')
     setUser(null)
@@ -130,7 +141,7 @@ export default function CustomerHeader({
 
           <nav className="bb-nav" aria-label="Main navigation">
             <Link to="/" className={path === '/' ? 'is-current' : ''}>{t.nav.home}</Link>
-            <Link to="/services" className={path.startsWith('/services') ? 'is-current' : ''}>{t.nav.services}</Link>
+            <Link to={`/services${localStorage.getItem('bb_division_id') ? `?divisionId=${encodeURIComponent(localStorage.getItem('bb_division_id') || '')}` : ''}`} className={path.startsWith('/services') ? 'is-current' : ''} onMouseEnter={prefetchServices} onFocus={prefetchServices}>{t.nav.services}</Link>
             <Link to="/providers" className={path.startsWith('/providers') ? 'is-current' : ''}>{t.nav.professionals}</Link>
             <a href="/#how-it-works">{t.nav.howItWorks}</a>
             <a href="/#become-provider">{t.nav.becomeProvider}</a>

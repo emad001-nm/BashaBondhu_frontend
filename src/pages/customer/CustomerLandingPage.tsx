@@ -62,6 +62,7 @@ export default function CustomerLandingPage() {
   })
 
   const [categories, setCategories] = useState<PublicCategory[]>([])
+  const [categoriesLoading, setCategoriesLoading] = useState(true)
   const [categoryError, setCategoryError] = useState(false)
   const [popularServices, setPopularServices] = useState<PopularCatalogItem[]>([])
   const [popularLoading, setPopularLoading] = useState(true)
@@ -77,35 +78,35 @@ export default function CustomerLandingPage() {
 
   useEffect(() => {
     let live = true
-    Promise.allSettled([
-      cachedGet<PublicCategory[]>('/categories', undefined, 5 * 60_000),
-      cachedGet<PublicLocation[]>('/locations', { level: 'DIVISION' }, 10 * 60_000),
-      cachedGet<Page<PopularCatalogItem>>('/services/catalog', { size: 6, sort: 'POPULARITY' }, 60_000),
-      cachedGet<HomepageMeta>('/public/homepage-meta', undefined, 2 * 60_000),
-    ]).then(([catRes, divRes, svcRes, metaRes]) => {
-      if (!live) return
-      if (catRes.status === 'fulfilled') {
-        setCategories(catRes.value.data.filter((c) => !c.parentId))
-        setCategoryError(false)
-      } else {
-        setCategoryError(true)
-      }
-      if (divRes.status === 'fulfilled') {
-        setDivisions(divRes.value.data)
+    cachedGet<PublicCategory[]>('/categories', undefined, 5 * 60_000)
+      .then(({ data }) => { if (live) { setCategories(data.filter((category) => !category.parentId)); setCategoryError(false) } })
+      .catch(() => { if (live) setCategoryError(true) })
+      .finally(() => { if (live) setCategoriesLoading(false) })
+
+    cachedGet<PublicLocation[]>('/locations', { level: 'DIVISION' }, 10 * 60_000)
+      .then(({ data }) => {
+        if (!live) return
+        setDivisions(data)
         setDivisionId((current) => {
-          if (current && divRes.value.data.some((d) => d.id === current)) return current
-          const dhaka = divRes.value.data.find((d) => d.name.toLowerCase().includes('dhaka'))
-          return dhaka?.id || ''
+          if (current && data.some((division) => division.id === current)) return current
+          return data.find((division) => division.name.toLowerCase().includes('dhaka'))?.id || ''
         })
-      }
-      if (svcRes.status === 'fulfilled') setPopularServices(svcRes.value.data.content)
-      if (metaRes.status === 'fulfilled') {
-        setMeta(metaRes.value.data)
-        const firstActive = metaRes.value.data.coverageDivisions.find((d) => d.status === 'ACTIVE')
+      })
+      .catch(() => {})
+
+    cachedGet<Page<PopularCatalogItem>>('/services/catalog', { size: 6, sort: 'POPULARITY' }, 60_000)
+      .then(({ data }) => { if (live) setPopularServices(data.content) })
+      .catch(() => {})
+      .finally(() => { if (live) setPopularLoading(false) })
+
+    cachedGet<HomepageMeta>('/public/homepage-meta', undefined, 2 * 60_000)
+      .then(({ data }) => {
+        if (!live) return
+        setMeta(data)
+        const firstActive = data.coverageDivisions.find((division) => division.status === 'ACTIVE')
         if (firstActive) setSelectedCoverageId(firstActive.id)
-      }
-      setPopularLoading(false)
-    })
+      })
+      .catch(() => {})
     return () => { live = false }
   }, [])
 
@@ -265,8 +266,12 @@ export default function CustomerLandingPage() {
                 {t.categories.viewAll}
               </Link>
             </div>
-            {categories.length === 0 ? (
-              <p className="bb-inline-notice" role="status">{categoryError ? t.categories.error : t.categories.empty}</p>
+            {categoriesLoading ? (
+              <div className="hp-cat-skeleton-row" role="status" aria-label="Loading service categories">
+                {Array.from({ length: 6 }, (_, index) => <div className="hp-category-skeleton" key={index}><span/><i/></div>)}
+              </div>
+            ) : categories.length === 0 ? (
+              <div className="hp-catalog-empty" role="status"><span className="hp-catalog-empty-mark">⌂</span><div><b>{categoryError ? t.categories.error : t.categories.empty}</b><small>{categoryError ? 'Please try again shortly.' : 'New home services are being added.'}</small></div><Link className="bb-btn bb-btn-secondary bb-btn-sm" to="/services">{t.categories.viewAll}</Link></div>
             ) : <div className="hp-cat-marquee" aria-label={t.categories.title}>
               <div className="hp-cat-track">
                 {[...displayCategories, ...displayCategories].map((cat, idx) => {
@@ -572,10 +577,10 @@ export default function CustomerLandingPage() {
                   ))}
                 </ul>
                 <div className="hp-provider-actions">
-                  <Link to="/provider" className="bb-btn bb-btn-white">
+                  <Link to="/provider" className="bb-btn bb-btn-primary">
                     {t.providerCta.primaryBtn}
                   </Link>
-                  <a href="#how-it-works" className="bb-btn bb-btn-outline-light">
+                  <a href="#how-it-works" className="bb-btn bb-btn-outline">
                     {t.providerCta.secondaryBtn}
                   </a>
                 </div>
