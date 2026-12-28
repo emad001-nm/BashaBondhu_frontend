@@ -78,7 +78,7 @@ export default function ServiceListingPage() {
   const [error, setError] = useState('')
 
   useEffect(() => {
-    const id = window.setTimeout(() => { setDebouncedQuery(query.trim()); setPage(0) }, 220)
+    const id = window.setTimeout(() => { setDebouncedQuery(query.trim()); setPage(0) }, 350)
     return () => window.clearTimeout(id)
   }, [query])
 
@@ -165,7 +165,7 @@ export default function ServiceListingPage() {
       })
       .finally(() => { if (live) setLoading(false) })
     return () => { live = false }
-  }, [debouncedQuery, category, subcategory, effectiveLocationId, availableOnly, minPrice, maxPrice, minRating, sort, page, bn])
+  }, [debouncedQuery, category, subcategory, effectiveLocationId, availableOnly, minPrice, maxPrice, minRating, sort, page])
 
   const areaName = districts.find((d) => d.id === districtId)?.name || divisions.find((d) => d.id === divisionId)?.name || ''
   const coverageState = items[0]?.coverageStatus || 'UNSPECIFIED'

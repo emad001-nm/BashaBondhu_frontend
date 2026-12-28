@@ -64,6 +64,7 @@ export default function CustomerLandingPage() {
   const [categories, setCategories] = useState<PublicCategory[]>([])
   const [categoryError, setCategoryError] = useState(false)
   const [popularServices, setPopularServices] = useState<PopularCatalogItem[]>([])
+  const [popularLoading, setPopularLoading] = useState(true)
   const [divisions, setDivisions] = useState<PublicLocation[]>([])
   const [districts, setDistricts] = useState<PublicLocation[]>([])
   const [divisionId, setDivisionId] = useState(() => localStorage.getItem('bb_division_id') || '')
@@ -103,6 +104,7 @@ export default function CustomerLandingPage() {
         const firstActive = metaRes.value.data.coverageDivisions.find((d) => d.status === 'ACTIVE')
         if (firstActive) setSelectedCoverageId(firstActive.id)
       }
+      setPopularLoading(false)
     })
     return () => { live = false }
   }, [])
@@ -310,7 +312,11 @@ export default function CustomerLandingPage() {
               </Link>
             </div>
 
-            {popularServices.length > 0 ? (
+            {popularLoading ? (
+              <div className="hp-svc-grid" role="status" aria-label="Loading popular services">
+                {Array.from({ length: 6 }, (_, index) => <div className="hp-service-skeleton" key={index}/>) }
+              </div>
+            ) : popularServices.length > 0 ? (
               <div className="hp-svc-grid">
                 {popularServices.map((svc) => {
                   const Icon = resolveCategoryIcon(svc.categorySlug)

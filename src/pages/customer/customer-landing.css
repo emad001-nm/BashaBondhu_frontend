@@ -266,6 +266,23 @@
   gap: 16px;
 }
 
+.hp-service-skeleton {
+  min-height: 270px;
+  border: 1px solid #e8edf1;
+  border-radius: 10px;
+  background: linear-gradient(100deg, #f0f3f5 20%, #fafbfc 42%, #f0f3f5 64%);
+  background-size: 220% 100%;
+  animation: hp-service-shimmer 1.35s ease-in-out infinite;
+}
+
+@keyframes hp-service-shimmer {
+  to { background-position-x: -220%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hp-service-skeleton { animation: none; }
+}
+
 .hp-svc-card {
   display: flex;
   flex-direction: column;

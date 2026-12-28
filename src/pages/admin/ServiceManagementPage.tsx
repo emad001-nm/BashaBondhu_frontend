@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, BadgeCheck, BriefcaseBusiness, ChevronLeft, ChevronRight, CirclePlus, ClipboardList, Clock3, Pencil, Search, Shield, ToggleLeft, ToggleRight, X } from 'lucide-react'
 import { api, messageForError, type ManagedService, type Page, type PricingMethod, type ServiceCategory } from '../../api'
+import './loading-states.css'
 
 const pricingNames: Record<PricingMethod, string> = {
   FIXED_PRICE: 'Fixed price',
@@ -104,7 +105,9 @@ export default function ServiceManagementPage() {
       {error && <div className="service-admin-error" role="alert">{error}<button className="button button-quiet" onClick={() => void load()}>Retry</button></div>}
       <div className="table-wrap"><table className="users-table service-admin-table">
         <thead><tr><th>SERVICE</th><th>CATEGORY</th><th>PRICING</th><th>DURATION</th><th>SERVICE DETAILS</th><th>STATUS</th><th>ACTIONS</th></tr></thead>
-        <tbody>{loading ? <tr className="loading-row"><td colSpan={7}>Loading service catalogue…</td></tr> : pageData?.content.length ? pageData.content.map(service => <tr className="user-row" key={service.id}>
+        <tbody>{loading ? Array.from({ length: 7 }, (_, row) => <tr className="service-skeleton-row" key={row} aria-hidden="true">
+          <td><i/><span/></td><td><span/></td><td><span/><small/></td><td><span/></td><td><span/><small/></td><td><span/></td><td><i/><i/></td>
+        </tr>) : pageData?.content.length ? pageData.content.map(service => <tr className="user-row" key={service.id}>
           <td className="user-main-cell"><div className="account-cell"><div className="table-avatar avatar-provider"><BriefcaseBusiness size={15}/></div><div><b>{service.name}</b><small>/{service.slug}</small></div></div></td>
           <td><span className="service-category-pill">{readable(service.categorySlug)}</span></td>
           <td><span className="service-price-cell">{service.startingPrice == null ? 'Price on request' : `৳${Number(service.startingPrice).toLocaleString('en-BD')}`}</span><small className="service-pricing-method">{pricingNames[service.pricingMethod]}</small></td>

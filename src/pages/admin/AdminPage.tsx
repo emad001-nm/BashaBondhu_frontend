@@ -3,6 +3,7 @@ import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-rou
 import { Activity, ArrowDown, ArrowRight, ArrowUpRight, BadgeCheck, Bell, BriefcaseBusiness, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, LayoutDashboard, LogOut, Menu, Search, Settings, Shield, SlidersHorizontal, Users, X } from 'lucide-react'
 import { api, messageForError, type Account, type AccountStatus, type AuditRecord, type Overview, type Page, type Role } from '../../api'
 import { DashboardAppearancePanel, useDashboardPreferences } from '../../DashboardAppearance'
+import './loading-states.css'
 const ManagerManagementPage = lazy(() => import('./ManagerManagementPage'))
 const LocationManagementPage = lazy(() => import('./LocationManagementPage'))
 const ServiceManagementPage = lazy(() => import('./ServiceManagementPage'))
@@ -252,8 +253,16 @@ function OverviewPage({ user }: { user: SessionUser }) {
 }
 
 function OverviewLoading() {
-  return <div className="dashboard-loading" role="status" aria-live="polite">
-    <span className="spinner"/>Loading admin overview…
+  return <div className="dashboard-loading-skeleton" role="status" aria-live="polite" aria-label="Loading dashboard data">
+    <span className="dashboard-loading-label"><i/>Loading your workspace overview</span>
+    {[8, 7].map((count, section) => <section className="dashboard-loading-section" key={section}>
+      <header><span className="admin-shimmer title"/><span className="admin-shimmer subtitle"/></header>
+      <div className="dashboard-loading-metrics">{Array.from({length:count},(_,index)=><article className="admin-shimmer" key={index}><i/><span/><b/></article>)}</div>
+    </section>)}
+    <section className="dashboard-loading-section chart-loading-section">
+      <header><span className="admin-shimmer title"/><span className="admin-shimmer subtitle"/></header>
+      <div className="dashboard-loading-charts">{Array.from({length:4},(_,index)=><article className="admin-shimmer" key={index}><i/><span/><b/></article>)}</div>
+    </section>
   </div>
 }
 
