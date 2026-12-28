@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
-import { Activity, ArrowDown, ArrowRight, ArrowUpRight, BadgeCheck, Bell, BriefcaseBusiness, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, LayoutDashboard, LogOut, Menu, Search, Settings, Shield, SlidersHorizontal, Users, X } from 'lucide-react'
+import { Activity, ArrowDown, ArrowRight, ArrowUpRight, BadgeCheck, Bell, BriefcaseBusiness, Camera, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, LayoutDashboard, LogOut, Menu, Search, Settings, Shield, SlidersHorizontal, Users, X } from 'lucide-react'
 import { api, messageForError, type Account, type AccountStatus, type AuditRecord, type Overview, type Page, type Role } from '../../api'
 import { DashboardAppearancePanel, useDashboardPreferences } from '../../DashboardAppearance'
 import './loading-states.css'
@@ -26,7 +26,7 @@ const ReportsPage = lazy(() => import('./ReportsPage'))
 const SystemSettingsPage = lazy(() => import('./SystemSettingsPage'))
 const RolePermissionsPage = lazy(() => import('./RolePermissionsPage'))
 
-type SessionUser = { id: string; fullName: string; email: string; role: Role; emailVerified: boolean; permissions: string[] }
+type SessionUser = { id: string; fullName: string; email: string; phone: string | null; photoUrl: string | null; role: Role; emailVerified: boolean; permissions: string[] }
 const adminNavGroups = [
   { label: 'OVERVIEW', items: [{ key: 'overview', label: 'Dashboard', icon: <LayoutDashboard size={18}/> }] },
   { label: 'OPERATIONS', items: [
@@ -108,6 +108,7 @@ export function App() {
 
 function AdminShell({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
   const location = useLocation()
+  const [profileUser,setProfileUser]=useState(user)
   const [menuOpen, setMenuOpen] = useState(false)
   const [settingsOpen,setSettingsOpen]=useState(false)
   const [accountOpen,setAccountOpen]=useState(false)
@@ -134,9 +135,9 @@ function AdminShell({ user, onLogout }: { user: SessionUser; onLogout: () => voi
       <div className="sidebar-bottom"><button className="nav-link logout-link" onClick={onLogout}><LogOut size={18}/><span>Logout</span></button></div>
     </aside>
     <div className="main-area">
-      <header className="topbar"><button className="mobile-menu" aria-label="Open navigation" onClick={() => setMenuOpen(true)}><Menu size={19}/></button><div className="crumbs"><span>Workspace</span><span className="crumb-slash">/</span><b>{title}</b></div><div className="top-actions"><div className="global-search-wrap"><button className="icon-button" aria-label="Search admin sections" aria-expanded={globalSearchOpen} onClick={()=>{setGlobalSearchOpen(open=>!open);setGlobalSearch('')}}><Search size={18}/></button>{globalSearchOpen&&<div className="global-search-popover"><div className="global-search-input"><Search size={16}/><input autoFocus value={globalSearch} onChange={event=>setGlobalSearch(event.target.value)} placeholder="Search admin sections…" onKeyDown={event=>{if(event.key==='Escape')setGlobalSearchOpen(false)}}/><kbd>ESC</kbd></div><div className="global-search-results">{matchingSections.length?matchingSections.map(item=><Link key={item.key} to={item.key==='overview'?'/admin':`/admin/${item.key}`} onClick={()=>setGlobalSearchOpen(false)}>{item.icon}<span>{item.label}</span><ArrowUpRight size={14}/></Link>):<div className="global-search-empty">No matching admin sections</div>}</div></div>}</div><button className="icon-button notification-button" aria-label="Notifications"><Bell size={18}/><i/></button><button className="icon-button admin-appearance-shortcut" aria-label="Appearance settings" onClick={()=>setSettingsOpen(true)}><Settings size={18}/></button><div className="top-divider"/><div className="account-menu-wrap"><button className="user-menu user-menu-button" aria-expanded={accountOpen} onClick={()=>setAccountOpen(open=>!open)}><div className="avatar">{user.fullName.split(' ').map(part => part[0]).slice(0,2).join('').toUpperCase()}</div><div className="user-menu-copy"><b>{user.fullName}</b><span>{roleLabel(user.role)}</span></div><ChevronDown size={14}/></button>{accountOpen&&<><button className="account-menu-dismiss" aria-label="Close account menu" onClick={()=>setAccountOpen(false)}/><div className="account-dropdown"><div className="account-dropdown-identity"><span>Signed in as</span><b>{user.email}</b></div><Link to="/admin/profile" onClick={()=>setAccountOpen(false)}><Users size={17}/>Profile</Link><button className="account-signout" onClick={onLogout}><LogOut size={17}/>Sign out</button></div></>}</div></div></header>
+      <header className="topbar"><button className="mobile-menu" aria-label="Open navigation" onClick={() => setMenuOpen(true)}><Menu size={19}/></button><div className="crumbs"><span>Workspace</span><span className="crumb-slash">/</span><b>{title}</b></div><div className="top-actions"><div className="global-search-wrap"><button className="icon-button" aria-label="Search admin sections" aria-expanded={globalSearchOpen} onClick={()=>{setGlobalSearchOpen(open=>!open);setGlobalSearch('')}}><Search size={18}/></button>{globalSearchOpen&&<div className="global-search-popover"><div className="global-search-input"><Search size={16}/><input autoFocus value={globalSearch} onChange={event=>setGlobalSearch(event.target.value)} placeholder="Search admin sections…" onKeyDown={event=>{if(event.key==='Escape')setGlobalSearchOpen(false)}}/><kbd>ESC</kbd></div><div className="global-search-results">{matchingSections.length?matchingSections.map(item=><Link key={item.key} to={item.key==='overview'?'/admin':`/admin/${item.key}`} onClick={()=>setGlobalSearchOpen(false)}>{item.icon}<span>{item.label}</span><ArrowUpRight size={14}/></Link>):<div className="global-search-empty">No matching admin sections</div>}</div></div>}</div><button className="icon-button notification-button" aria-label="Notifications"><Bell size={18}/><i/></button><button className="icon-button admin-appearance-shortcut" aria-label="Appearance settings" onClick={()=>setSettingsOpen(true)}><Settings size={18}/></button><div className="top-divider"/><div className="account-menu-wrap"><button className="user-menu user-menu-button" aria-expanded={accountOpen} onClick={()=>setAccountOpen(open=>!open)}><div className="avatar">{profileUser.photoUrl?<img src={profileUser.photoUrl} alt=""/>:initials(profileUser.fullName)}</div><div className="user-menu-copy"><b>{profileUser.fullName}</b><span>{roleLabel(profileUser.role)}</span></div><ChevronDown size={14}/></button>{accountOpen&&<><button className="account-menu-dismiss" aria-label="Close account menu" onClick={()=>setAccountOpen(false)}/><div className="account-dropdown"><div className="account-dropdown-identity"><span>Signed in as</span><b>{profileUser.email}</b></div><Link to="/admin/profile" onClick={()=>setAccountOpen(false)}><Users size={17}/>Profile</Link><button className="account-signout" onClick={onLogout}><LogOut size={17}/>Sign out</button></div></>}</div></div></header>
       <Routes>
-        <Route index element={<OverviewPage user={user}/>} />
+        <Route index element={<OverviewPage user={profileUser}/>} />
         <Route path="users" element={<UsersPage/>} />
         <Route path="customers" element={<CustomerManagementPage/>} />
         <Route path="providers" element={<ProviderManagementPage/>} />
@@ -165,7 +166,7 @@ function AdminShell({ user, onLogout }: { user: SessionUser; onLogout: () => voi
         <Route path="regional-operators" element={<UsersPage initialRole="REGIONAL_OPERATOR" pageTitle="Regional operator management"/>} />
         <Route path="support-team" element={<UsersPage initialRole="SUPPORT_AGENT" pageTitle="Support team management"/>} />
         <Route path="audit" element={<AuditPage/>} />
-        <Route path="profile" element={<ProfileSettings user={user}/>} />
+        <Route path="profile" element={<ProfileSettings user={profileUser} onUpdate={setProfileUser}/>} />
         <Route path=":section" element={<AdminSectionPage/>} />
       </Routes>
       <footer className="footer"><span>© 2026 BashaBondhu</span><span>Admin workspace <i/> System operational</span></footer>
@@ -309,10 +310,19 @@ function AdminSectionPage() {
   return <main className="page-content"><div className="page-heading"><div><span className="eyebrow">ADMIN WORKSPACE</span><h1>{title}</h1><p>{descriptions[section] ?? 'Platform administration workspace.'}</p></div></div><section className="panel module-stage"><div className="module-stage-icon"><Shield size={22}/></div><span className="eyebrow">NEXT IMPLEMENTATION STEP</span><h2>{title} workspace</h2><p>The navigation and page structure are in place. This module needs its dedicated backend API and data workflow before records or actions can appear here.</p><div className="module-stage-footer"><span><i/> No demo records are shown</span><span>UI foundation ready</span></div></section></main>
 }
 
-function ProfileSettings({ user }: { user: SessionUser }) {
-  return <main className="page-content"><div className="page-heading"><div><span className="eyebrow">ACCOUNT</span><h1>Profile settings</h1><p>Your account details and access level.</p></div></div><section className="panel profile-panel"><div className="profile-avatar">{initials(user.fullName)}</div><div><span className="eyebrow">{roleLabel(user.role).toUpperCase()}</span><h2>{user.fullName}</h2><p>{user.email}</p><span className="profile-role"><Shield size={14}/> {roleLabel(user.role)}</span></div></section></main>
+function ProfileSettings({ user, onUpdate }: { user: SessionUser; onUpdate: (user: SessionUser) => void }) {
+  const [fullName,setFullName]=useState(user.fullName)
+  const [phone,setPhone]=useState(user.phone??'')
+  const [selectedFile,setSelectedFile]=useState<File|null>(null)
+  const [saving,setSaving]=useState(false)
+  const [error,setError]=useState('')
+  const [notice,setNotice]=useState('')
+  const [previewUrl,setPreviewUrl]=useState<string|null>(null)
+  useEffect(()=>{if(!selectedFile){setPreviewUrl(null);return}const url=URL.createObjectURL(selectedFile);setPreviewUrl(url);return()=>URL.revokeObjectURL(url)},[selectedFile])
+  async function saveProfile(event:FormEvent<HTMLFormElement>){event.preventDefault();setSaving(true);setError('');setNotice('');try{const{data:account}=await api.patch<SessionUser>('/auth/me',{fullName:fullName.trim(),phone:phone.trim()||null});onUpdate(account);setFullName(account.fullName);setPhone(account.phone??'');if(selectedFile){const form=new FormData();form.append('file',selectedFile);const{data:withPhoto}=await api.post<SessionUser>('/auth/me/photo',form,{headers:{'Content-Type':'multipart/form-data'}});onUpdate(withPhoto);setSelectedFile(null);setNotice('Profile details and photo saved.')}else{setNotice('Profile details saved.')}}catch(failure){setError(messageForError(failure))}finally{setSaving(false)}}
+  function selectPhoto(file:File|undefined){setError('');setNotice('');if(!file){setSelectedFile(null);return}if(!['image/jpeg','image/png','image/webp'].includes(file.type)){setError('Choose a JPG, PNG or WebP image.');return}if(file.size>5*1024*1024){setError('Profile image must be 5 MB or smaller.');return}setSelectedFile(file)}
+  return <main className="page-content"><div className="page-heading"><div><span className="eyebrow">ACCOUNT</span><h1>Profile settings</h1><p>Update your account name and profile photo.</p></div></div>{error&&<div className="profile-message error" role="alert">{error}</div>}{notice&&<div className="profile-message success" role="status">{notice}</div>}<section className="panel profile-panel"><div className="profile-avatar">{previewUrl||user.photoUrl?<img src={previewUrl||user.photoUrl||''} alt="Profile preview"/>:initials(user.fullName)}</div><div><span className="eyebrow">{roleLabel(user.role).toUpperCase()}</span><h2>{user.fullName}</h2><p>{user.email}</p><span className="profile-role"><Shield size={14}/> {roleLabel(user.role)}</span></div></section><div className="profile-edit-grid"><form className="panel profile-edit-card" onSubmit={event=>void saveProfile(event)}><h2>Profile information</h2><label>Profile name<input value={fullName} onChange={event=>setFullName(event.target.value)} required minLength={2} maxLength={160}/></label><label>Phone number<input type="tel" value={phone} onChange={event=>setPhone(event.target.value)} pattern="[+]?[0-9]{8,15}" maxLength={16} placeholder="Optional phone number"/></label><button className="button button-primary" disabled={saving}>{saving?'Saving…':selectedFile?'Save profile and photo':'Save profile'}</button></form><section className="panel profile-edit-card"><h2>Profile photo</h2><p>Use a JPG, PNG or WebP image up to 5 MB. Images are optimized and delivered through Cloudinary CDN. Choose an image, then use Save profile to store it permanently.</p><label className="profile-upload-control"><Camera size={16}/><span>{selectedFile?selectedFile.name:'Choose image'}</span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={event=>selectPhoto(event.target.files?.[0])}/></label></section></div></main>
 }
-
 function UsersPage({ initialRole = '', initialStatus = '', pageTitle = 'User management', apiBase = '/admin/users', providerMode = false, verificationMode = false }: { initialRole?: string; initialStatus?: string; pageTitle?: string; apiBase?: string; providerMode?: boolean; verificationMode?: boolean }) {
   const [pageData, setPageData] = useState<Page<Account> | null>(null)
   const [searchInput, setSearchInput] = useState('')

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   BadgeCheck,
@@ -26,7 +26,6 @@ import CustomerHeader from './CustomerHeader'
 import CustomerFooter from './CustomerFooter'
 import BangladeshCoverageMap from './BangladeshCoverageMap'
 import {
-  STANDARD_CATEGORIES,
   formatDate,
   formatExperience,
   formatMoney,
@@ -133,10 +132,7 @@ export default function CustomerLandingPage() {
     return () => { live = false }
   }, [divisionId])
 
-  const displayCategories = useMemo(
-    () => (categories.length > 0 ? categories.slice(0, 10) : STANDARD_CATEGORIES),
-    [categories],
-  )
+  const displayCategories = categories.slice(0, 10)
 
   function handleSearchSubmit(e: FormEvent) {
     e.preventDefault()
@@ -149,8 +145,7 @@ export default function CustomerLandingPage() {
 
   function handleCategoryClick(cat: PublicCategory) {
     const next = new URLSearchParams()
-    if (!cat.id.startsWith('std-')) next.set('category', cat.slug)
-    else next.set('q', cat.slug.split('-')[0] || cat.name)
+    next.set('category', cat.slug)
     if (divisionId) next.set('divisionId', divisionId)
     if (districtId) next.set('districtId', districtId)
     navigate(`/services?${next.toString()}`)
@@ -188,7 +183,7 @@ export default function CustomerLandingPage() {
       <main>
         {/* Hero */}
         <section id="top" className="hp-hero">
-          <div className="bb-container hp-hero-grid">
+          <div className={`bb-container hp-hero-grid${meta?.siteInfo.homepageHeroImageUrl?.startsWith('https://') ? ' has-image' : ''}`}>
             <div>
               <h1>
                 {t.hero.headline}{' '}
@@ -251,14 +246,11 @@ export default function CustomerLandingPage() {
                 </span>
               </div>
             </div>
-
-            <div className="hp-photo">
-              <img
-                src="/images/hero-technician.jpg"
-                alt="Verified BashaBondhu technician inspecting an air conditioner in a sunlit apartment"
-                loading="eager"
-              />
-            </div>
+            {meta?.siteInfo.homepageHeroImageUrl?.startsWith('https://') && (
+              <div className="hp-photo">
+                <img src={meta.siteInfo.homepageHeroImageUrl} alt="Home service professional" fetchPriority="high" decoding="async" />
+              </div>
+            )}
           </div>
         </section>
 
@@ -271,10 +263,9 @@ export default function CustomerLandingPage() {
                 {t.categories.viewAll}
               </Link>
             </div>
-            {categoryError && categories.length === 0 && (
-              <p className="bb-inline-notice" role="status">{t.categories.error}</p>
-            )}
-            <div className="hp-cat-marquee" aria-label={t.categories.title}>
+            {categories.length === 0 ? (
+              <p className="bb-inline-notice" role="status">{categoryError ? t.categories.error : t.categories.empty}</p>
+            ) : <div className="hp-cat-marquee" aria-label={t.categories.title}>
               <div className="hp-cat-track">
                 {[...displayCategories, ...displayCategories].map((cat, idx) => {
                   const Icon = resolveCategoryIcon(cat.slug, cat.iconKey)
@@ -289,14 +280,14 @@ export default function CustomerLandingPage() {
                       onClick={() => handleCategoryClick(cat)}
                     >
                       <span className="hp-cat-icon">
-                        {cat.imageUrl ? <img src={cat.imageUrl} alt="" loading="lazy" /> : <Icon size={18} strokeWidth={1.8} />}
+                        {cat.imageUrl?.startsWith('https://') ? <img src={cat.imageUrl} alt="" loading="lazy" /> : <Icon size={18} strokeWidth={1.8} />}
                       </span>
                       <b>{cat.name}</b>
                     </button>
                   )
                 })}
               </div>
-            </div>
+            </div>}
           </div>
         </section>
 
@@ -333,7 +324,7 @@ export default function CustomerLandingPage() {
                   return (
                     <Link key={svc.id} className="hp-svc-card" to={`/services/${svc.id}${divisionId ? `?locationId=${divisionId}` : ''}`}>
                       <div className="hp-svc-thumb">
-                        {svc.imageUrl ? (
+                        {svc.imageUrl?.startsWith('https://') ? (
                           <img src={svc.imageUrl} alt={svc.name} loading="lazy" />
                         ) : (
                           <Icon size={26} strokeWidth={1.6} />
@@ -586,9 +577,6 @@ export default function CustomerLandingPage() {
                     {t.providerCta.secondaryBtn}
                   </a>
                 </div>
-              </div>
-              <div className="hp-provider-img">
-                <img src="/images/provider-banner.jpg" alt="Bangladeshi home service professional smiling in a doorway" loading="lazy" />
               </div>
             </div>
           </div>

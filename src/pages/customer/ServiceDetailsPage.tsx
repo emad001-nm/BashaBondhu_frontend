@@ -187,7 +187,7 @@ export default function ServiceDetailsPage() {
             <div className="sd-layout">
               <div>
                 <div className="sd-hero-media">
-                  {data.imageUrl ? (
+                  {data.imageUrl?.startsWith('https://') ? (
                     <img src={data.imageUrl} alt={data.name} />
                   ) : Icon && tone ? (
                     <span className="sd-hero-icon" style={{ background: tone.bg, color: tone.fg }}>

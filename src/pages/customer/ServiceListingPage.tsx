@@ -362,7 +362,7 @@ export default function ServiceListingPage() {
                     return (
                       <article key={item.id} className="sl-card">
                         <div className="sl-media">
-                          {item.imageUrl ? (
+                          {item.imageUrl?.startsWith('https://') ? (
                             <img src={item.imageUrl} alt={item.name} loading="lazy" />
                           ) : (
                             <span className="sl-icon-tile">

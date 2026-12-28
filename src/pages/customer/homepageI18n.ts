@@ -61,7 +61,7 @@ export interface HomepageCopy {
     viewAll: string
     loading: string
     error: string
-    fallbackHint: string
+    empty: string
   }
   searchResults: {
     eyebrow: string
@@ -266,8 +266,8 @@ export const COPY: Record<SiteLanguage, HomepageCopy> = {
       subtitle: '',
       viewAll: 'All services',
       loading: 'Loading categories…',
-      error: 'Catalogue unavailable. Showing standard categories.',
-      fallbackHint: 'Select a division to check availability.',
+      error: 'Service categories could not be loaded. Please try again later.',
+      empty: 'No service categories have been published yet.',
     },
     searchResults: {
       eyebrow: 'Area coverage check',
@@ -516,8 +516,8 @@ export const COPY: Record<SiteLanguage, HomepageCopy> = {
       subtitle: '',
       viewAll: 'সব সেবা',
       loading: 'ক্যাটাগরি লোড হচ্ছে…',
-      error: 'ক্যাটালগ লোড হয়নি। সাধারণ ক্যাটাগরি দেখানো হচ্ছে।',
-      fallbackHint: 'প্রাপ্যতা দেখতে বিভাগ বেছে নিন।',
+      error: 'সেবার ক্যাটাগরি লোড করা যায়নি। পরে আবার চেষ্টা করুন।',
+      empty: 'এখনও কোনো সেবা ক্যাটাগরি প্রকাশিত হয়নি।',
     },
     searchResults: {
       eyebrow: 'এলাকা যাচাই',

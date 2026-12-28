@@ -77,6 +77,7 @@ export function formatExperience(months: number, lang: 'en' | 'bn', yearsOverrid
 
 export interface SiteInfo {
   platformName: string
+  homepageHeroImageUrl: string | null
   contactEmail: string | null
   supportPhone: string | null
   defaultLanguage: string
@@ -164,19 +165,6 @@ export function resolveCategoryIcon(slug: string, iconKey?: string | null): Luci
   if (s.includes('shift') || s.includes('mov')) return Truck
   return House
 }
-
-export const STANDARD_CATEGORIES: PublicCategory[] = [
-  { id: 'std-electrical', parentId: null, name: 'Electrical Services', slug: 'electrical-services', description: 'Wiring, switches, DB boxes, fans, and fault checks', imageUrl: null, iconKey: 'electrical' },
-  { id: 'std-plumbing', parentId: null, name: 'Plumbing Services', slug: 'plumbing-services', description: 'Leaks, taps, water lines, drainage, and fixtures', imageUrl: null, iconKey: 'plumbing' },
-  { id: 'std-ac', parentId: null, name: 'AC Repair & Servicing', slug: 'ac-repair-and-servicing', description: 'Jet wash, gas refill, installation, and cooling repair', imageUrl: null, iconKey: 'ac' },
-  { id: 'std-appliance', parentId: null, name: 'Appliance Repair', slug: 'appliance-repair', description: 'Fridge, washing machine, microwave, and geyser repair', imageUrl: null, iconKey: 'appliance' },
-  { id: 'std-cleaning', parentId: null, name: 'Home Cleaning', slug: 'home-cleaning', description: 'Deep clean, kitchen, bathroom, sofa, and post-move', imageUrl: null, iconKey: 'cleaning' },
-  { id: 'std-pest', parentId: null, name: 'Pest Control', slug: 'pest-control', description: 'Cockroach, termite, mosquito, and rodent treatment', imageUrl: null, iconKey: 'pest' },
-  { id: 'std-carpentry', parentId: null, name: 'Carpentry', slug: 'carpentry', description: 'Doors, locks, furniture assembly, and wood repair', imageUrl: null, iconKey: 'carpentry' },
-  { id: 'std-painting', parentId: null, name: 'Painting & Renovation', slug: 'painting-and-renovation', description: 'Interior, exterior, damp treatment, and tiling', imageUrl: null, iconKey: 'painting' },
-  { id: 'std-shifting', parentId: null, name: 'Home Shifting', slug: 'home-shifting', description: 'Packing, loading, transport, and apartment moves', imageUrl: null, iconKey: 'shifting' },
-  { id: 'std-maintenance', parentId: null, name: 'General Maintenance', slug: 'general-maintenance', description: 'Drilling, mounting, sealants, and quick home fixes', imageUrl: null, iconKey: 'maintenance' },
-]
 
 export const CATEGORY_TONES: Record<string, { bg: string; fg: string }> = {
   electrical: { bg: '#fef6e6', fg: '#b86e00' },
