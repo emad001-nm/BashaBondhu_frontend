@@ -64,7 +64,7 @@ export default function BookingManagementPage() {
       </form>
       {error && <div className="location-error" role="alert">{error}<button className="button button-quiet" onClick={() => void load()}>Retry</button></div>}
       <div className="table-wrap"><table className="users-table booking-table"><thead><tr><th>BOOKING</th><th>CUSTOMER / PROVIDER</th><th>SERVICE & LOCATION</th><th>SCHEDULED</th><th>VALUE</th><th>STATUS</th><th>ACTIONS</th></tr></thead><tbody>
-        {loading ? <tr className="loading-row"><td colSpan={7}>Loading bookings…</td></tr> : data?.content.length ? data.content.map(booking => <tr className="user-row" key={booking.id}>
+        {loading ? <tr className="loading-row"><td colSpan={7}><span/><span/><span/><span/></td></tr> : data?.content.length ? data.content.map(booking => <tr className="user-row" key={booking.id}>
           <td><button className="booking-reference-button" onClick={() => setSelected(booking)}><b>{booking.bookingReference}</b><small>Created {new Date(booking.createdAt).toLocaleDateString('en-BD')}</small></button></td>
           <td><div className="booking-party-cell"><b>{booking.customerName ?? 'Customer record unavailable'}</b><small>{booking.providerName ? `Provider · ${booking.providerName}` : 'Provider not assigned'}</small></div></td>
           <td><div className="booking-service-cell"><b>{booking.serviceName ?? 'Service unavailable'}</b><small>{booking.locationName ?? 'Location unavailable'}</small></div></td>
