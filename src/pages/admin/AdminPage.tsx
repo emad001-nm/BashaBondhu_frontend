@@ -339,7 +339,7 @@ function UsersPage({ initialRole = '', initialStatus = '', pageTitle = 'User man
   const [toast, setToast] = useState('')
   async function load(nextPage = page) {
     setLoading(true); setError('')
-    try { const { data } = await api.get<Page<Account>>(apiBase, { params: { q: query || undefined, role: providerMode||verificationMode ? undefined : role || undefined, status: status || undefined, page: nextPage, size: 10 } }); setPageData(data) }
+    try { const { data } = await api.get<Page<Account>>(apiBase, { params: { q: query || undefined, role: providerMode||verificationMode ? undefined : role || undefined, status: status || undefined, page: nextPage, size: 20 } }); setPageData(data) }
     catch (failure) { setError(messageForError(failure)) }
     finally { setLoading(false) }
   }

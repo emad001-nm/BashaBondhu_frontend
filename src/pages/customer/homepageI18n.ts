@@ -39,6 +39,7 @@ export interface HomepageCopy {
     kicker: string
     headline: string
     headlineAccent: string
+    headlineLine2: string
     subcopy: string
     searchPlaceholder: string
     divisionPlaceholder: string
@@ -126,6 +127,7 @@ export interface HomepageCopy {
     eyebrow: string
     title: string
     subtitle: string
+    learnMore: string
     items: { title: string; text: string }[]
   }
   coverage: {
@@ -150,6 +152,11 @@ export interface HomepageCopy {
     subtitle: string
     copyCode: string
     copied: string
+    useCode: string
+    bookNow: string
+    fallbackHeadline: string
+    fallbackAccent: string
+    fallbackSub: string
     minOrder: (amount: string) => string
     validUntil: (date: string) => string
     allServices: string
@@ -186,8 +193,12 @@ export interface HomepageCopy {
     aboutBlurb: string
     quickLinks: string
     supportLinks: string
+    followUs: string
+    supportCenter: string
     contactTitle: string
     contactFallback: string
+    contactModalTitle: string
+    contactModalSub: string
     helpCenter: string
     faqs: string
     terms: string
@@ -207,7 +218,7 @@ export interface HomepageCopy {
 
 export const COPY: Record<SiteLanguage, HomepageCopy> = {
   en: {
-    brandTagline: 'Home Services',
+    brandTagline: 'Home Services Made Easy',
     nav: {
       home: 'Home',
       services: 'All Services',
@@ -243,10 +254,11 @@ export const COPY: Record<SiteLanguage, HomepageCopy> = {
     },
     hero: {
       kicker: '',
-      headline: 'Reliable Home Services,',
-      headlineAccent: 'Right at Your Door.',
-      subcopy: 'Verified electricians, plumbers, AC techs, and cleaners across Bangladesh.',
-      searchPlaceholder: 'What do you need fixed?',
+      headline: 'Reliable',
+      headlineAccent: 'Home Services',
+      headlineLine2: 'Right at Your Door.',
+      subcopy: 'Book trusted professionals for all your home service needs quickly and easily.',
+      searchPlaceholder: 'Search for service...',
       divisionPlaceholder: 'Division',
       districtPlaceholder: 'District',
       searchBtn: 'Search',
@@ -262,7 +274,7 @@ export const COPY: Record<SiteLanguage, HomepageCopy> = {
     },
     categories: {
       eyebrow: 'Services',
-      title: 'Browse by category',
+      title: 'Popular Service Categories',
       subtitle: '',
       viewAll: 'All services',
       loading: 'Loading categories…',
@@ -298,16 +310,16 @@ export const COPY: Record<SiteLanguage, HomepageCopy> = {
     },
     howItWorks: {
       eyebrow: '',
-      title: 'How it works',
+      title: 'How It Works',
       subtitle: '',
       steps: [
         { title: 'Select a service', text: 'Pick what you need from the catalogue.' },
-        { title: 'Describe the issue', text: 'Add a short note and optional photos.' },
-        { title: 'Choose address & time', text: 'Enter your location and preferred slot.' },
-        { title: 'Get a pro or quote', text: 'Match instantly or compare written quotes.' },
-        { title: 'Confirm booking', text: 'Approve the price and schedule.' },
-        { title: 'Service visit', text: 'Follow status updates through completion.' },
-        { title: 'Leave a review', text: 'Rate the work once finished.' },
+        { title: 'Describe your problem', text: 'Add a short note and optional photos.' },
+        { title: 'Choose a location and schedule', text: 'Enter your location and preferred slot.' },
+        { title: 'Receive a provider or quotation', text: 'Match instantly or compare written quotes.' },
+        { title: 'Confirm your booking', text: 'Approve the price and schedule.' },
+        { title: 'Receive professional service', text: 'Follow status updates through completion.' },
+        { title: 'Review your experience', text: 'Rate the work once finished.' },
       ],
     },
     professionals: {
@@ -338,22 +350,23 @@ export const COPY: Record<SiteLanguage, HomepageCopy> = {
     },
     whyUs: {
       eyebrow: '',
-      title: 'Why BashaBondhu',
+      title: 'Why Choose BashaBondhu?',
       subtitle: '',
+      learnMore: 'Learn More',
       items: [
-        { title: 'Verified providers', text: 'Identity checked before accepting jobs.' },
-        { title: 'Clear pricing', text: 'Rates or quotes shown before you confirm.' },
-        { title: 'Simple booking', text: 'Pick a service, address, and slot in minutes.' },
-        { title: 'Live status tracking', text: 'Follow each step from request to completion.' },
-        { title: 'Secure payments', text: 'Clear records for every transaction.' },
-        { title: 'Support team', text: 'Help with bookings, changes, or issues.' },
-        { title: 'Work evidence', text: 'Before-and-after records when needed.' },
-        { title: 'Service warranty', text: 'Terms shown on eligible services upfront.' },
+        { title: 'Verified professionals', text: 'Identity checked before accepting jobs.' },
+        { title: 'Secure payment options', text: 'Clear records for every transaction.' },
+        { title: 'Transparent pricing', text: 'Rates or quotes shown before you confirm.' },
+        { title: 'Customer support', text: 'Help with bookings, changes, or issues.' },
+        { title: 'Easy booking', text: 'Pick a service, address, and slot in minutes.' },
+        { title: 'Service evidence', text: 'Before-and-after records when needed.' },
+        { title: 'Service tracking', text: 'Follow each step from request to completion.' },
+        { title: 'Warranty where applicable', text: 'Terms shown on eligible services upfront.' },
       ],
     },
     coverage: {
       eyebrow: '',
-      title: 'Service areas',
+      title: 'Trusted Across Bangladesh',
       subtitle: '',
       legendActive: 'Active now',
       legendSoon: 'Coming soon',
@@ -372,7 +385,12 @@ export const COPY: Record<SiteLanguage, HomepageCopy> = {
       title: 'Current offers & coupons',
       subtitle: 'Active campaigns published directly from our promotions system.',
       copyCode: 'Copy code',
-      copied: 'Copied',
+      copied: 'Copied!',
+      useCode: 'Use code:',
+      bookNow: 'Book Now',
+      fallbackHeadline: 'Book Verified Pros',
+      fallbackAccent: 'Fast & Easy!',
+      fallbackSub: 'Clear rates, live tracking & warranty support.',
       minOrder: (amount) => `Min. booking ৳${amount}`,
       validUntil: (date) => `Valid through ${date}`,
       allServices: 'All eligible services',
@@ -436,17 +454,21 @@ export const COPY: Record<SiteLanguage, HomepageCopy> = {
     },
     footer: {
       aboutBlurb: 'Practical home and property maintenance connecting households across Bangladesh with verified technicians, written quotes, and clear service records.',
-      quickLinks: 'Platform',
-      supportLinks: 'Help & Policies',
+      quickLinks: 'Quick Links',
+      supportLinks: 'Support',
+      followUs: 'Follow Us',
+      supportCenter: 'Support Center',
       contactTitle: 'Contact & Support',
       contactFallback: 'Support email and hotline will appear here once configured in platform settings.',
+      contactModalTitle: 'Support Center',
+      contactModalSub: 'Reach our team for booking help, area availability, or service issues.',
       helpCenter: 'Help Center',
-      faqs: 'FAQs',
+      faqs: 'FAQ',
       terms: 'Terms & Conditions',
       privacy: 'Privacy Policy',
       cancellation: 'Cancellation Policy',
       rights: (year, brand) => `© ${year} ${brand}. All rights reserved.`,
-      tagline: 'Built for homes and offices across Bangladesh',
+      tagline: 'Together for a Better Home',
       legalEmpty: 'This policy has not been published yet in platform settings.',
     },
     mobileNav: {
@@ -457,7 +479,7 @@ export const COPY: Record<SiteLanguage, HomepageCopy> = {
     },
   },
   bn: {
-    brandTagline: 'হোম সার্ভিস',
+    brandTagline: 'ঘরের সেবা এখন সহজ',
     nav: {
       home: 'হোম',
       services: 'সব সেবা',
@@ -493,10 +515,11 @@ export const COPY: Record<SiteLanguage, HomepageCopy> = {
     },
     hero: {
       kicker: '',
-      headline: 'নির্ভরযোগ্য হোম সার্ভিস,',
-      headlineAccent: 'সরাসরি আপনার দোরগোড়ায়।',
-      subcopy: 'যাচাইকৃত ইলেকট্রিশিয়ান, প্লাম্বার, এসি টেকনিশিয়ান ও ক্লিনার।',
-      searchPlaceholder: 'কোন সেবা প্রয়োজন?',
+      headline: 'নির্ভরযোগ্য',
+      headlineAccent: 'হোম সার্ভিস',
+      headlineLine2: 'সরাসরি আপনার দোরগোড়ায়।',
+      subcopy: 'আপনার বাসার সব সেবার জন্য দ্রুত ও সহজে যাচাইকৃত টেকনিশিয়ান বুক করুন।',
+      searchPlaceholder: 'কোন সেবা প্রয়োজন...',
       divisionPlaceholder: 'বিভাগ',
       districtPlaceholder: 'জেলা',
       searchBtn: 'খুঁজুন',
@@ -512,7 +535,7 @@ export const COPY: Record<SiteLanguage, HomepageCopy> = {
     },
     categories: {
       eyebrow: 'সেবাসমূহ',
-      title: 'ক্যাটাগরি অনুযায়ী দেখুন',
+      title: 'জনপ্রিয় সেবার ক্যাটাগরি',
       subtitle: '',
       viewAll: 'সব সেবা',
       loading: 'ক্যাটাগরি লোড হচ্ছে…',
@@ -588,22 +611,23 @@ export const COPY: Record<SiteLanguage, HomepageCopy> = {
     },
     whyUs: {
       eyebrow: 'কেন বাসাবন্ধু',
-      title: 'অনুমান নয়, স্পষ্ট শর্তে নিশ্চিন্ত সেবা',
+      title: 'কেন বাসাবন্ধু বেছে নেবেন?',
       subtitle: 'প্রতিটি বুকিংয়ে কাজের বিবরণ, মূল্য, অগ্রগতি ও নথি একসাথে থাকে।',
+      learnMore: 'আরও জানুন',
       items: [
         { title: 'যাচাইকৃত পেশাদার', text: 'কাজ পাওয়ার আগে প্রতিটি প্রোভাইডার পরিচয় যাচাই সম্পন্ন করেন।' },
-        { title: 'স্বচ্ছ মূল্য নির্ধারণ', text: 'নিশ্চিত করার আগেই নির্ধারিত দর বা লিখিত কোটেশন দেখুন।' },
-        { title: 'সহজ বুকিং', text: 'মাত্র কয়েকটি ধাপে সেবা, ঠিকানা ও সময় নির্বাচন করুন।' },
-        { title: 'সার্ভিস ট্র্যাকিং', text: 'অ্যাসাইনমেন্ট থেকে শুরু করে কাজ শেষ হওয়া পর্যন্ত প্রতিটি আপডেট দেখুন।' },
         { title: 'নিরাপদ পেমেন্ট অপশন', text: 'স্পষ্ট লেনদেন রেকর্ডসহ কাজ শেষে পেমেন্ট করার সুবিধা।' },
+        { title: 'স্বচ্ছ মূল্য নির্ধারণ', text: 'নিশ্চিত করার আগেই নির্ধারিত দর বা লিখিত কোটেশন দেখুন।' },
         { title: 'কাস্টমার সাপোর্ট', text: 'সময় পরিবর্তন, অভিযোগ বা যেকোনো প্রশ্নে আমাদের সহায়তা।' },
+        { title: 'সহজ বুকিং', text: 'মাত্র কয়েকটি ধাপে সেবা, ঠিকানা ও সময় নির্বাচন করুন।' },
         { title: 'কাজের প্রমাণ', text: 'কাজের আগে ও পরের নথি যেকোনো প্রশ্ন সমাধানে সাহায্য করে।' },
+        { title: 'সার্ভিস ট্র্যাকিং', text: 'অ্যাসাইনমেন্ট থেকে শুরু করে কাজ শেষ হওয়া পর্যন্ত প্রতিটি আপডেট দেখুন।' },
         { title: 'প্রযোজ্য ক্ষেত্রে ওয়ারেন্টি', text: 'যোগ্য সেবার ওয়ারেন্টি মেয়াদ ও শর্ত বুকিংয়ের আগেই স্পষ্ট থাকে।' },
       ],
     },
     coverage: {
       eyebrow: 'সার্ভিস কাভারেজ ম্যাপ',
-      title: 'বাসাবন্ধু যেখানে কাজ করছে',
+      title: 'বাংলাদেশ জুড়ে বিশ্বস্ত সেবা',
       subtitle: 'সক্রিয় জেলা ও উপলব্ধ টেকনিশিয়ান দেখতে ম্যাপের যেকোনো বিভাগে ক্লিক করুন।',
       legendActive: 'চালু আছে',
       legendSoon: 'শীঘ্রই আসছে',
@@ -622,7 +646,12 @@ export const COPY: Record<SiteLanguage, HomepageCopy> = {
       title: 'চলমান অফার ও কুপন',
       subtitle: 'আমাদের প্রমোশন সিস্টেমে থাকা বর্তমান সক্রিয় অফারসমূহ।',
       copyCode: 'কোড কপি করুন',
-      copied: 'কপি হয়েছে',
+      copied: 'কপি হয়েছে!',
+      useCode: 'কোড:',
+      bookNow: 'বুক করুন',
+      fallbackHeadline: 'যাচাইকৃত প্রো বুক করুন',
+      fallbackAccent: 'দ্রুত ও সহজে!',
+      fallbackSub: 'স্বচ্ছ মূল্য, ট্র্যাকিং ও ওয়ারেন্টি সহায়তা।',
       minOrder: (amount) => `সর্বনিম্ন বুকিং ৳${amount}`,
       validUntil: (date) => `মেয়াদ ${date} পর্যন্ত`,
       allServices: 'সব যোগ্য সেবা',
@@ -686,17 +715,21 @@ export const COPY: Record<SiteLanguage, HomepageCopy> = {
     },
     footer: {
       aboutBlurb: 'বাংলাদেশের বাসা ও অফিসের নির্ভরযোগ্য রক্ষণাবেক্ষণের জন্য যাচাইকৃত টেকনিশিয়ান, লিখিত কোটেশন ও স্বচ্ছ সেবার রেকর্ড।',
-      quickLinks: 'প্ল্যাটফর্ম',
-      supportLinks: 'সহায়তা ও নীতিমালা',
+      quickLinks: 'দ্রুত লিংক',
+      supportLinks: 'সাপোর্ট',
+      followUs: 'অনুসরণ করুন',
+      supportCenter: 'সাপোর্ট সেন্টার',
       contactTitle: 'যোগাযোগ ও সাপোর্ট',
       contactFallback: 'প্ল্যাটফর্ম সেটিংসে যুক্ত করা হলে সাপোর্ট ইমেইল ও হটলাইন এখানে দেখা যাবে।',
+      contactModalTitle: 'সাপোর্ট সেন্টার',
+      contactModalSub: 'বুকিং, এলাকার কাভারেজ বা যেকোনো সহায়তার জন্য আমাদের সাথে যোগাযোগ করুন।',
       helpCenter: 'হেল্প সেন্টার',
       faqs: 'প্রশ্নোত্তর',
       terms: 'শর্তাবলী',
       privacy: 'গোপনীয়তা নীতি',
       cancellation: 'বাতিল নীতি',
       rights: (year, brand) => `© ${year} ${brand}। সর্বস্বত্ব সংরক্ষিত।`,
-      tagline: 'বাংলাদেশের বাসা ও অফিসের জন্য তৈরি',
+      tagline: 'একসাথে একটি সুন্দর ঘরের জন্য',
       legalEmpty: 'প্ল্যাটফর্ম সেটিংসে এই নীতিমালাটি এখনো প্রকাশ করা হয়নি।',
     },
     mobileNav: {

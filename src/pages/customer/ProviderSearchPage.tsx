@@ -1,19 +1,21 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   BadgeCheck,
-  Briefcase,
+  ChevronDown,
   MapPin,
   Search,
   SlidersHorizontal,
   Star,
   X,
 } from 'lucide-react'
-import { api, type Page, type PublicLocation } from '../../api'
+import { cachedGet, prefetchGet, readCachedSync, type Page, type PublicLocation } from '../../api'
 import CustomerAuthModal from './CustomerAuthModal'
 import CustomerHeader from './CustomerHeader'
 import CustomerFooter from './CustomerFooter'
+import professionalsBannerImg from '../../assets/professionals-banner.webp'
 import {
+  cloudinaryUrl,
   formatExperience,
   formatMoney,
   initialsOf,
@@ -23,6 +25,20 @@ import {
 } from './homepageData'
 import { type SiteLanguage } from './homepageI18n'
 import './provider-search.css'
+
+type ProviderSort = 'rating' | 'jobs' | 'experience' | 'price'
+
+const RATING_PRESETS = [
+  { value: '5', labelEn: '5★ & above', labelBn: '৫★ ও উপরে' },
+  { value: '4', labelEn: '4★ & above', labelBn: '৪★ ও উপরে' },
+  { value: '3', labelEn: '3★ & above', labelBn: '৩★ ও উপরে' },
+]
+
+const EXP_PRESETS = [
+  { value: '12', labelEn: '1+ year', labelBn: '১+ বছর' },
+  { value: '36', labelEn: '3+ years', labelBn: '৩+ বছর' },
+  { value: '60', labelEn: '5+ years', labelBn: '৫+ বছর' },
+]
 
 export default function ProviderSearchPage() {
   const [params, setParams] = useSearchParams()
@@ -45,11 +61,15 @@ export default function ProviderSearchPage() {
   const [minExp, setMinExp] = useState(() => params.get('minExp') || '')
   const [availableOnly, setAvailableOnly] = useState(() => params.get('availableOnly') === 'true')
   const [verifiedOnly, setVerifiedOnly] = useState(() => params.get('verifiedOnly') !== 'false')
+  const [sortBy, setSortBy] = useState<ProviderSort>('rating')
   const [page, setPage] = useState(0)
 
-  const [categories, setCategories] = useState<PublicCategory[]>([])
-  const [divisions, setDivisions] = useState<PublicLocation[]>([])
-  const [meta, setMeta] = useState<HomepageMeta | null>(null)
+  const [categories, setCategories] = useState<PublicCategory[]>(() => {
+    const c = readCachedSync<PublicCategory[]>('/categories')
+    return c ? c.filter((item) => !item.parentId) : []
+  })
+  const [divisions, setDivisions] = useState<PublicLocation[]>(() => readCachedSync<PublicLocation[]>('/locations', { level: 'DIVISION' }) || [])
+  const [meta, setMeta] = useState<HomepageMeta | null>(() => readCachedSync<HomepageMeta>('/public/homepage-meta'))
   const [items, setItems] = useState<PublicProvider[]>([])
   const [totalElements, setTotalElements] = useState(0)
   const [totalPages, setTotalPages] = useState(0)
@@ -63,9 +83,9 @@ export default function ProviderSearchPage() {
   useEffect(() => {
     let live = true
     Promise.allSettled([
-      api.get<PublicCategory[]>('/categories'),
-      api.get<PublicLocation[]>('/locations', { params: { level: 'DIVISION' } }),
-      api.get<HomepageMeta>('/public/homepage-meta'),
+      cachedGet<PublicCategory[]>('/categories', undefined, 5 * 60_000),
+      cachedGet<PublicLocation[]>('/locations', { level: 'DIVISION' }, 10 * 60_000),
+      cachedGet<HomepageMeta>('/public/homepage-meta', undefined, 2 * 60_000),
     ]).then(([catRes, divRes, metaRes]) => {
       if (!live) return
       if (catRes.status === 'fulfilled') setCategories(catRes.value.data.filter((c) => !c.parentId))
@@ -90,21 +110,28 @@ export default function ProviderSearchPage() {
 
   useEffect(() => {
     let live = true
-    setLoading(true)
-    api.get<Page<PublicProvider>>('/providers/search', {
-      params: {
-        ...(debouncedQuery ? { q: debouncedQuery } : {}),
-        ...(category ? { category } : {}),
-        ...(locationId ? { locationId } : {}),
-        ...(skill.trim() ? { skill: skill.trim() } : {}),
-        ...(minRating ? { minRating: Number(minRating) } : {}),
-        ...(minExp ? { minExperienceMonths: Number(minExp) } : {}),
-        availableOnly,
-        verifiedOnly,
-        page,
-        size: 12,
-      },
-    })
+    const reqParams = {
+      ...(debouncedQuery ? { q: debouncedQuery } : {}),
+      ...(category ? { category } : {}),
+      ...(locationId ? { locationId } : {}),
+      ...(skill.trim() ? { skill: skill.trim() } : {}),
+      ...(minRating ? { minRating: Number(minRating) } : {}),
+      ...(minExp ? { minExperienceMonths: Number(minExp) } : {}),
+      availableOnly,
+      verifiedOnly,
+      page,
+      size: 12,
+    }
+    const cached = readCachedSync<Page<PublicProvider>>('/providers/search', reqParams)
+    if (cached) {
+      setItems(cached.content)
+      setTotalElements(cached.totalElements)
+      setTotalPages(cached.totalPages)
+      setLoading(false)
+    } else {
+      setLoading(true)
+    }
+    cachedGet<Page<PublicProvider>>('/providers/search', reqParams, 60_000)
       .then(({ data }) => {
         if (!live) return
         setItems(data.content)
@@ -112,21 +139,41 @@ export default function ProviderSearchPage() {
         setTotalPages(data.totalPages)
       })
       .catch(() => {
-        if (live) { setItems([]); setTotalElements(0) }
+        if (live && !cached) { setItems([]); setTotalElements(0) }
       })
       .finally(() => { if (live) setLoading(false) })
     return () => { live = false }
   }, [debouncedQuery, category, locationId, skill, minRating, minExp, availableOnly, verifiedOnly, page])
+
+  const sortedItems = useMemo(() => {
+    const list = [...items]
+    if (sortBy === 'rating') {
+      list.sort((a, b) => (b.averageRating ?? -1) - (a.averageRating ?? -1))
+    } else if (sortBy === 'jobs') {
+      list.sort((a, b) => b.completedJobs - a.completedJobs)
+    } else if (sortBy === 'experience') {
+      list.sort((a, b) => ((b.yearsOfExperience ?? 0) * 12 || b.experienceMonths) - ((a.yearsOfExperience ?? 0) * 12 || a.experienceMonths))
+    } else if (sortBy === 'price') {
+      list.sort((a, b) => (a.startingServicePrice ?? Number.MAX_SAFE_INTEGER) - (b.startingServicePrice ?? Number.MAX_SAFE_INTEGER))
+    }
+    return list
+  }, [items, sortBy])
 
   const hasFilters = useMemo(
     () => Boolean(debouncedQuery || category || locationId || skill || minRating || minExp || availableOnly || !verifiedOnly),
     [debouncedQuery, category, locationId, skill, minRating, minExp, availableOnly, verifiedOnly],
   )
 
+  function handleSearchSubmit(e: FormEvent) {
+    e.preventDefault()
+    setDebouncedQuery(query.trim())
+    setPage(0)
+  }
+
   function clearFilters() {
     setQuery(''); setDebouncedQuery(''); setCategory(''); setLocationId('')
     setSkill(''); setMinRating(''); setMinExp(''); setAvailableOnly(false)
-    setVerifiedOnly(true); setPage(0)
+    setVerifiedOnly(true); setSortBy('rating'); setPage(0)
   }
 
   return (
@@ -141,221 +188,273 @@ export default function ProviderSearchPage() {
         announcements={meta?.announcements || []}
       />
 
-      <main className="bb-container ps-main">
-        <div className="ps-head">
-          <div>
-            <h1>{bn ? 'দক্ষ প্রোভাইডার খুঁজুন' : 'Find Professionals'}</h1>
-            <p>{bn ? 'এলাকা, দক্ষতা ও রেটিং অনুযায়ী যাচাইকৃত টেকনিশিয়ান খুঁজুন।' : 'Browse verified technicians by category, location, skills, and track record.'}</p>
+      <main>
+        {/* 1. Deep Navy "Find Professionals" Banner */}
+        <section className="ps-hero">
+          <div className="ps-hero-bg" aria-hidden="true">
+            <img src={professionalsBannerImg} alt="" decoding="async" />
+            <div className="ps-hero-scrim" />
           </div>
-          <span className="ps-count">{loading ? '…' : `${totalElements} ${bn ? 'জন' : totalElements === 1 ? 'provider' : 'providers'}`}</span>
-        </div>
+          <div className="bb-container ps-hero-inner">
+            <h1>{bn ? 'দক্ষ টেকনিশিয়ান খুঁজুন' : 'Find Professionals'}</h1>
+            <p>{bn ? 'যাচাইকৃত ও অভিজ্ঞ টেকনিশিয়ানদের মধ্য থেকে বেছে নিন' : 'Choose from verified and experienced professionals'}</p>
+          </div>
+        </section>
 
-        <div className="ps-toolbar">
-          <label className="ps-search">
-            <Search size={17} />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={bn ? 'নাম, দক্ষতা বা এলাকা লিখুন…' : 'Search by name, skill, or area…'}
-              aria-label="Search providers"
-            />
-            {query && (
-              <button type="button" className="bb-link-btn" onClick={() => setQuery('')} aria-label="Clear search">
-                <X size={15} />
-              </button>
-            )}
-          </label>
-          <button type="button" className="bb-btn bb-btn-outline bb-btn-sm ps-filter-btn" onClick={() => setFiltersOpen(true)}>
-            <SlidersHorizontal size={15} /> {bn ? 'ফিল্টার' : 'Filters'}
-          </button>
-        </div>
+        {/* 2. Unified Horizontal Search & Filter Bar */}
+        <section className="bb-container ps-search-wrap">
+          <form className="ps-unified-bar" onSubmit={handleSearchSubmit}>
+            <label className="ps-u-select">
+              <select value={category} onChange={(e) => { setCategory(e.target.value); setPage(0) }} aria-label="Category">
+                <option value="">{bn ? 'সব ক্যাটাগরি' : 'All Categories'}</option>
+                {categories.map((c) => <option key={c.id} value={c.slug}>{c.name}</option>)}
+              </select>
+              <ChevronDown size={14} />
+            </label>
 
-        <div className="ps-layout">
-          {filtersOpen && <button type="button" className="ps-scrim" onClick={() => setFiltersOpen(false)} aria-label="Close filters" />}
-          <aside className={`ps-filters${filtersOpen ? ' is-open' : ''}`} aria-label="Provider filters">
-            <div className="ps-filters-head">
-              <span>{bn ? 'ফিল্টার' : 'Filters'}</span>
-              <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-                {hasFilters && <button type="button" className="sl-clear-btn" onClick={clearFilters}>{bn ? 'সব মুছুন' : 'Reset'}</button>}
+            <label className="ps-u-select">
+              <select value={minRating} onChange={(e) => { setMinRating(e.target.value); setPage(0) }} aria-label="Rating">
+                <option value="">{bn ? 'রেটিং' : 'Rating'}</option>
+                <option value="5">5★</option>
+                <option value="4">4★ &amp; above</option>
+                <option value="3">3★ &amp; above</option>
+              </select>
+              <ChevronDown size={14} />
+            </label>
+
+            <label className="ps-u-select">
+              <select value={minExp} onChange={(e) => { setMinExp(e.target.value); setPage(0) }} aria-label="Experience">
+                <option value="">{bn ? 'অভিজ্ঞতা' : 'Experience'}</option>
+                <option value="12">{bn ? '১+ বছর' : '1+ year'}</option>
+                <option value="36">{bn ? '৩+ বছর' : '3+ years'}</option>
+                <option value="60">{bn ? '৫+ বছর' : '5+ years'}</option>
+              </select>
+              <ChevronDown size={14} />
+            </label>
+
+            <label className="ps-u-field">
+              <Search size={15} />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={bn ? 'নাম বা দক্ষতা…' : 'Search name or skill…'}
+                aria-label="Search providers"
+              />
+              {query && (
+                <button type="button" className="bb-link-btn" onClick={() => setQuery('')} aria-label="Clear search">
+                  <X size={14} />
+                </button>
+              )}
+            </label>
+
+            <button type="submit" className="ps-u-btn">
+              {bn ? 'খুঁজুন' : 'Search'}
+            </button>
+
+            <button type="button" className="bb-btn bb-btn-outline ps-filter-btn" onClick={() => setFiltersOpen(true)}>
+              <SlidersHorizontal size={15} /> {bn ? 'ফিল্টার' : 'Filters'}
+            </button>
+          </form>
+        </section>
+
+        {/* 3. Main Layout: Sidebar + 2-Column Horizontal Provider Cards */}
+        <section className="bb-container ps-main">
+          <div className="ps-layout">
+            {filtersOpen && <button type="button" className="ps-scrim" onClick={() => setFiltersOpen(false)} aria-label="Close filters" />}
+            <aside className={`ps-filters${filtersOpen ? ' is-open' : ''}`} aria-label="Filter By">
+              <div className="ps-filters-head">
+                <h2>{bn ? 'ফিল্টার করুন' : 'Filter By'}</h2>
                 <button type="button" className="bb-icon-btn ps-filters-close" onClick={() => setFiltersOpen(false)} aria-label="Close filters">
                   <X size={16} />
                 </button>
               </div>
-            </div>
 
-            <fieldset className="ps-group">
-              <legend>{bn ? 'সেবার ক্যাটাগরি' : 'Category'}</legend>
-              <select value={category} onChange={(e) => { setCategory(e.target.value); setPage(0) }}>
-                <option value="">{bn ? 'সব ক্যাটাগরি' : 'All categories'}</option>
-                {categories.map((c) => <option key={c.id} value={c.slug}>{c.name}</option>)}
-              </select>
-            </fieldset>
+              <fieldset className="ps-group">
+                <legend>{bn ? 'যাচাইকরণ' : 'Verification'}</legend>
+                <label className="ps-check">
+                  <input type="checkbox" checked={verifiedOnly} onChange={(e) => { setVerifiedOnly(e.target.checked); setPage(0) }} />
+                  <span>{bn ? 'শুধু যাচাইকৃত' : 'Verified Only'}</span>
+                </label>
+                <label className="ps-check">
+                  <input type="checkbox" checked={availableOnly} onChange={(e) => { setAvailableOnly(e.target.checked); setPage(0) }} />
+                  <span>{bn ? 'এখন উপলব্ধ' : 'Available Now'}</span>
+                </label>
+              </fieldset>
 
-            <fieldset className="ps-group">
-              <legend>{bn ? 'এলাকা' : 'Service location'}</legend>
-              <select value={locationId} onChange={(e) => { setLocationId(e.target.value); setPage(0) }}>
-                <option value="">{bn ? 'সব বিভাগ' : 'All divisions'}</option>
-                {divisions.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-              </select>
-            </fieldset>
+              <fieldset className="ps-group">
+                <legend>{bn ? 'এলাকা' : 'Location'}</legend>
+                <label className="ps-select-wrap">
+                  <select value={locationId} onChange={(e) => { setLocationId(e.target.value); setPage(0) }}>
+                    <option value="">{bn ? 'সব বিভাগ' : 'All Divisions'}</option>
+                    {divisions.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                  </select>
+                  <ChevronDown size={14} />
+                </label>
+              </fieldset>
 
-            <fieldset className="ps-group">
-              <legend>{bn ? 'দক্ষতা' : 'Skills'}</legend>
-              <input
-                type="text"
-                value={skill}
-                onChange={(e) => { setSkill(e.target.value); setPage(0) }}
-                placeholder={bn ? 'যেমন: এসি, ওয়্যারিং…' : 'e.g. AC, wiring, leak'}
-              />
-            </fieldset>
+              <fieldset className="ps-group">
+                <legend>{bn ? 'রেটিং' : 'Rating'}</legend>
+                <div className="ps-check-list">
+                  {RATING_PRESETS.map((preset) => (
+                    <label key={preset.value} className="ps-check">
+                      <input
+                        type="checkbox"
+                        checked={minRating === preset.value}
+                        onChange={() => { setMinRating((cur) => (cur === preset.value ? '' : preset.value)); setPage(0) }}
+                      />
+                      <span className="ps-rating-opt">
+                        <b>{bn ? preset.labelBn.split(' ')[0] : preset.value}</b>
+                        <Star size={13} className="bb-star-icon" />
+                        {bn ? 'ও উপরে' : '& above'}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
 
-            <fieldset className="ps-group">
-              <legend>{bn ? 'ন্যূনতম রেটিং' : 'Rating'}</legend>
-              <select value={minRating} onChange={(e) => { setMinRating(e.target.value); setPage(0) }}>
-                <option value="">{bn ? 'যেকোনো রেটিং' : 'Any rating'}</option>
-                <option value="4.5">4.5+</option>
-                <option value="4">4.0+</option>
-                <option value="3">3.0+</option>
-              </select>
-            </fieldset>
+              <fieldset className="ps-group">
+                <legend>{bn ? 'অভিজ্ঞতা' : 'Experience'}</legend>
+                <div className="ps-check-list">
+                  {EXP_PRESETS.map((preset) => (
+                    <label key={preset.value} className="ps-check">
+                      <input
+                        type="checkbox"
+                        checked={minExp === preset.value}
+                        onChange={() => { setMinExp((cur) => (cur === preset.value ? '' : preset.value)); setPage(0) }}
+                      />
+                      <span>{bn ? preset.labelBn : preset.labelEn}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
 
-            <fieldset className="ps-group">
-              <legend>{bn ? 'অভিজ্ঞতা' : 'Experience'}</legend>
-              <select value={minExp} onChange={(e) => { setMinExp(e.target.value); setPage(0) }}>
-                <option value="">{bn ? 'যেকোনো অভিজ্ঞতা' : 'Any experience'}</option>
-                <option value="3">{bn ? '৩+ মাস' : '3+ months'}</option>
-                <option value="6">{bn ? '৬+ মাস' : '6+ months'}</option>
-                <option value="12">{bn ? '১+ বছর' : '1+ year'}</option>
-                <option value="24">{bn ? '২+ বছর' : '2+ years'}</option>
-              </select>
-            </fieldset>
+              <button type="button" className="ps-reset-btn" onClick={clearFilters} disabled={!hasFilters && sortBy === 'rating'}>
+                {bn ? 'ফিল্টার রিসেট করুন' : 'Reset Filters'}
+              </button>
+            </aside>
 
-            <fieldset className="ps-group">
-              <legend>{bn ? 'অবস্থা' : 'Status'}</legend>
-              <label className="ps-check">
-                <input type="checkbox" checked={availableOnly} onChange={(e) => { setAvailableOnly(e.target.checked); setPage(0) }} />
-                <span>{bn ? 'শুধু এখন উপলব্ধ' : 'Available now'}</span>
-              </label>
-              <label className="ps-check">
-                <input type="checkbox" checked={verifiedOnly} onChange={(e) => { setVerifiedOnly(e.target.checked); setPage(0) }} />
-                <span>{bn ? 'শুধু যাচাইকৃত প্রোভাইডার' : 'Verified only'}</span>
-              </label>
-            </fieldset>
-          </aside>
-
-          <section aria-live="polite">
-            {loading ? (
-              <div className="ps-grid">
-                {Array.from({ length: 6 }, (_, i) => <div key={i} className="sl-skeleton" style={{ height: 240 }} />)}
+            <section aria-live="polite">
+              <div className="ps-results-top">
+                <span className="ps-count">
+                  {loading ? '…' : `${totalElements} ${bn ? 'জন টেকনিশিয়ান' : totalElements === 1 ? 'professional' : 'professionals'}`}
+                </span>
+                <label className="ps-sort">
+                  <span>{bn ? 'সাজান:' : 'Sort by:'}</span>
+                  <div className="ps-sort-box">
+                    <select value={sortBy} onChange={(e) => setSortBy(e.target.value as ProviderSort)} aria-label="Sort professionals">
+                      <option value="rating">{bn ? 'রেটিং' : 'Rating'}</option>
+                      <option value="jobs">{bn ? 'বেশি কাজ সম্পন্ন' : 'Most Jobs'}</option>
+                      <option value="experience">{bn ? 'অভিজ্ঞতা' : 'Experience'}</option>
+                      <option value="price">{bn ? 'কম মূল্য' : 'Starting Price'}</option>
+                    </select>
+                    <ChevronDown size={14} />
+                  </div>
+                </label>
               </div>
-            ) : items.length > 0 ? (
-              <>
+
+              {loading ? (
                 <div className="ps-grid">
-                  {items.map((pro) => (
-                    <article key={pro.id} className="ps-card">
-                      <div className="ps-card-top">
-                        <span className="ps-avatar-wrap">
-                          <span className="bb-pro-avatar">
-                            {pro.photoUrl ? <img src={pro.photoUrl} alt={pro.displayName} /> : initialsOf(pro.displayName)}
-                          </span>
+                  {Array.from({ length: 4 }, (_, i) => <div key={i} className="ps-skeleton" />)}
+                </div>
+              ) : sortedItems.length > 0 ? (
+                <>
+                  <div className="ps-grid">
+                    {sortedItems.map((pro) => (
+                      <article key={pro.id} className="ps-card">
+                        <div className="ps-card-portrait">
+                          {pro.photoUrl ? (
+                            <img src={cloudinaryUrl(pro.photoUrl, { width: 260, height: 300, crop: 'fill', gravity: 'face' })} alt={pro.displayName} loading="lazy" />
+                          ) : (
+                            <span>{initialsOf(pro.displayName)}</span>
+                          )}
                           <span
                             className={`ps-avail-dot${pro.bookingAvailable ? ' is-on' : ''}`}
                             title={pro.bookingAvailable ? 'Available' : 'Unavailable'}
                           />
-                        </span>
-                        <div className="ps-id">
-                          <div className="bb-pro-name-row">
+                        </div>
+
+                        <div className="ps-card-info">
+                          <div className="ps-name-row">
                             <h2>{pro.displayName}</h2>
-                            {pro.verified && (
-                              <span className="bb-verified-chip">
-                                <BadgeCheck size={12} /> {bn ? 'যাচাইকৃত' : 'Verified'}
-                              </span>
-                            )}
+                            {pro.verified && <BadgeCheck size={16} className="ps-verified-ico" aria-label="Verified" />}
                           </div>
-                          <small>
-                            {formatExperience(pro.experienceMonths, lang, pro.yearsOfExperience)} ·{' '}
-                            {pro.bookingAvailable ? (bn ? 'উপলব্ধ' : 'Available') : (bn ? 'ব্যস্ত' : 'Unavailable')}
+
+                          <small className="ps-specialty">
+                            {pro.categories[0] || pro.skills[0] || formatExperience(pro.experienceMonths, lang, pro.yearsOfExperience)}
                           </small>
+
+                          <div className="ps-rating-row">
+                            <Star size={14} className={pro.averageRating != null ? 'bb-star-icon' : ''} />
+                            {pro.averageRating != null ? (
+                              <>
+                                <b>{pro.averageRating.toFixed(1)}</b>
+                                <span>({pro.reviewCount})</span>
+                              </>
+                            ) : (
+                              <span>{bn ? 'নতুন' : 'New'}</span>
+                            )}
+                            <span className="ps-dot">|</span>
+                            <span>{pro.completedJobs} {bn ? 'কাজ' : 'jobs'}</span>
+                          </div>
+
+                          <div className="ps-area-row">
+                            <MapPin size={13} />
+                            <span>{pro.serviceAreas.slice(0, 2).join(', ') || (bn ? 'এলাকা যুক্ত হয়নি' : 'Areas pending')}</span>
+                          </div>
+
+                          <div className="ps-card-foot">
+                            <div className="ps-price">
+                              <strong>
+                                {pro.startingServicePrice != null
+                                  ? `৳${formatMoney(pro.startingServicePrice, lang)}+`
+                                  : (bn ? 'কোটেশন' : 'Quote')}
+                              </strong>
+                              <small>{bn ? 'শুরু' : 'starting'}</small>
+                            </div>
+                            <Link
+                              className="ps-view-btn"
+                              to={`/providers/${pro.id}`}
+                              onMouseEnter={() => prefetchGet(`/providers/${pro.id}/profile`, undefined, 120_000)}
+                            >
+                              {bn ? 'প্রোফাইল দেখুন' : 'View Profile'}
+                            </Link>
+                          </div>
                         </div>
-                      </div>
+                      </article>
+                    ))}
+                  </div>
 
-                      <div className="ps-stats">
-                        <span>
-                          <Star size={14} className={pro.averageRating != null ? 'bb-star-icon' : ''} />
-                          {pro.averageRating != null
-                            ? `${pro.averageRating.toFixed(1)} (${pro.reviewCount})`
-                            : (bn ? 'নতুন' : 'No reviews')}
-                        </span>
-                        <span>
-                          <Briefcase size={14} />
-                          {pro.completedJobs} {bn ? 'কাজ' : pro.completedJobs === 1 ? 'job' : 'jobs'}
-                        </span>
-                      </div>
-
-                      {pro.skills.length > 0 && (
-                        <div className="ps-skills">
-                          {pro.skills.slice(0, 3).map((s) => (
-                            <span key={s} className="bb-tag">{s}</span>
-                          ))}
-                        </div>
-                      )}
-
-                      <div className="ps-coverage">
-                        <MapPin size={13} />
-                        <span>
-                          {pro.serviceAreas.length > 0
-                            ? pro.serviceAreas.slice(0, 3).join(', ') + (pro.serviceAreas.length > 3 ? ` +${pro.serviceAreas.length - 3}` : '')
-                            : (bn ? 'এলাকা যুক্ত হয়নি' : 'Service areas pending')}
-                        </span>
-                      </div>
-
-                      <footer className="ps-foot">
-                        <div className="ps-price">
-                          <small>{bn ? 'শুরুর মূল্য' : 'Starting price'}</small>
-                          <strong>
-                            {pro.startingServicePrice != null
-                              ? `৳${formatMoney(pro.startingServicePrice, lang)}`
-                              : (bn ? 'কোটেশন' : 'On request')}
-                          </strong>
-                        </div>
-                        <Link className="bb-btn bb-btn-outline bb-btn-sm" to={`/providers/${pro.id}`}>
-                          {bn ? 'প্রোফাইল দেখুন' : 'View Profile'}
-                        </Link>
-                      </footer>
-                    </article>
-                  ))}
+                  {totalPages > 1 && (
+                    <nav className="sl-pagination" aria-label="Pagination">
+                      <button type="button" className="bb-btn bb-btn-outline bb-btn-sm" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>
+                        {bn ? 'আগের' : 'Previous'}
+                      </button>
+                      <span>{page + 1} / {totalPages}</span>
+                      <button type="button" className="bb-btn bb-btn-outline bb-btn-sm" disabled={page + 1 >= totalPages} onClick={() => setPage((p) => p + 1)}>
+                        {bn ? 'পরের' : 'Next'}
+                      </button>
+                    </nav>
+                  )}
+                </>
+              ) : (
+                <div className="bb-empty-card">
+                  <BadgeCheck size={22} />
+                  <b>{bn ? 'কোনো প্রোভাইডার পাওয়া যায়নি' : 'No matching professionals found'}</b>
+                  <p>
+                    {bn
+                      ? 'যাচাইকৃত প্রোভাইডাররা সক্রিয় হলেই এখানে স্বয়ংক্রিয়ভাবে দেখা যাবে।'
+                      : 'Only approved provider accounts appear here. Try broadening your filters or check back as onboarding completes.'}
+                  </p>
+                  {hasFilters && (
+                    <button type="button" className="bb-btn bb-btn-outline bb-btn-sm" onClick={clearFilters}>
+                      {bn ? 'ফিল্টার মুছুন' : 'Reset Filters'}
+                    </button>
+                  )}
                 </div>
-
-                {totalPages > 1 && (
-                  <nav className="sl-pagination" aria-label="Pagination">
-                    <button type="button" className="bb-btn bb-btn-outline bb-btn-sm" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>
-                      {bn ? 'আগের' : 'Previous'}
-                    </button>
-                    <span>{page + 1} / {totalPages}</span>
-                    <button type="button" className="bb-btn bb-btn-outline bb-btn-sm" disabled={page + 1 >= totalPages} onClick={() => setPage((p) => p + 1)}>
-                      {bn ? 'পরের' : 'Next'}
-                    </button>
-                  </nav>
-                )}
-              </>
-            ) : (
-              <div className="bb-empty-card">
-                <BadgeCheck size={22} />
-                <b>{bn ? 'কোনো প্রোভাইডার পাওয়া যায়নি' : 'No matching professionals found'}</b>
-                <p>
-                  {bn
-                    ? 'যাচাইকৃত প্রোভাইডাররা সক্রিয় হলেই এখানে স্বয়ংক্রিয়ভাবে দেখা যাবে।'
-                    : 'Only approved provider accounts appear here. Try broadening your filters or check back as onboarding completes.'}
-                </p>
-                {hasFilters && (
-                  <button type="button" className="bb-btn bb-btn-outline bb-btn-sm" onClick={clearFilters}>
-                    {bn ? 'ফিল্টার মুছুন' : 'Reset filters'}
-                  </button>
-                )}
-              </div>
-            )}
-          </section>
-        </div>
+              )}
+            </section>
+          </div>
+        </section>
       </main>
 
       <CustomerFooter lang={lang} siteInfo={meta?.siteInfo} />

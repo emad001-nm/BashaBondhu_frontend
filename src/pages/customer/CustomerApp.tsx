@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowRight, BadgeCheck, Bell, CalendarDays, Camera, ChevronDown, Clock3, House, LogOut, MapPin, Search, Settings, UserRound, UsersRound, Wrench, X, Menu, Heart, FileText, CreditCard, Star, BellRing, MessageSquareWarning, LifeBuoy, UserCog, LockKeyhole, MapPinned, LayoutDashboard, Shield } from 'lucide-react'
-import { api, messageForError, type Page, type PublicLocation, type LocationLevel, type BookingStatus, type AdminBooking, type BookingStatusHistory } from '../../api'
+import { api, cachedGet, messageForError, type Page, type PublicLocation, type LocationLevel, type BookingStatus, type AdminBooking, type BookingStatusHistory } from '../../api'
 import { DashboardAppearancePanel, useDashboardPreferences } from '../../DashboardAppearance'
 
 type Customer = { id: string; fullName: string; email: string; phone?:string|null; photoUrl?:string|null; role: string; emailVerified: boolean }
@@ -63,20 +63,24 @@ function CustomerWorkspace({ user, onUserUpdate, onLogout }: { user: Customer; o
   const [serviceError, setServiceError] = useState('')
   const [serviceLocation, setServiceLocation] = useState(() => localStorage.getItem('bb_service_location') || '')
   function updateServiceLocation(value: string) { setServiceLocation(value); if (value) localStorage.setItem('bb_service_location', value); else localStorage.removeItem('bb_service_location') }
+  const active = location.pathname === '/customer' ? 'overview' : location.pathname.split('/')[2] ?? 'overview'
+  const activeItem = customerNavItems.find(item => item.key === active) ?? customerNavItems[0]
   useEffect(() => {
+    if (active !== 'services') return
     let current = true
     setServicesLoading(true); setServiceError('')
     if (!serviceLocation) { setServices([]); setServicesLoading(false); return }
-    api.get<Page<Service>>('/services', { params: { size: 100, locationId: serviceLocation } }).then(({ data }) => { if (current) setServices(data.content) }).catch(failure => { if (current) setServiceError(messageForError(failure)) }).finally(() => { if (current) setServicesLoading(false) })
+    cachedGet<Page<Service>>('/services', { size: 100, locationId: serviceLocation }, 2 * 60_000)
+      .then(({ data }) => { if (current) setServices(data.content) })
+      .catch(failure => { if (current) setServiceError(messageForError(failure)) })
+      .finally(() => { if (current) setServicesLoading(false) })
     return () => { current = false }
-  }, [serviceLocation])
+  }, [serviceLocation, active])
   const categories = useMemo(() => [...new Set(services.map(service => service.categorySlug))].sort(), [services])
   const filteredServices = useMemo(() => {
     const normalized = query.trim().toLowerCase()
     return normalized ? services.filter(service => `${service.name} ${service.categorySlug} ${service.description}`.toLowerCase().includes(normalized)) : services
   }, [services, query])
-  const active = location.pathname === '/customer' ? 'overview' : location.pathname.split('/')[2] ?? 'overview'
-  const activeItem = customerNavItems.find(item => item.key === active) ?? customerNavItems[0]
   function submitHeaderSearch(event:FormEvent<HTMLFormElement>){event.preventDefault();setHeaderSearchOpen(false);navigate('/customer/services')}
   return <div className="customer-app">
     {menuOpen&&<button className="customer-mobile-scrim" aria-label="Close navigation" onClick={()=>setMenuOpen(false)}/>}
@@ -149,8 +153,8 @@ function LocationPicker({value,onChange}:{value:string;onChange:(value:string)=>
   const [loading,setLoading]=useState(false)
   const [search,setSearch]=useState('')
   const selected=path.at(-1)
-  useEffect(()=>{let live=true;setLoading(true);const level=locationLevels[path.length];if(!level){setLoading(false);return}api.get<PublicLocation[]>('/locations',{params:{level,...(path.length?{parentId:path[path.length-1].id}:{}),...(search.trim()?{q:search.trim()}: {})}}).then(({data})=>{if(live)setOptions(current=>({...current,[level]:data}))}).catch(()=>{if(live)setOptions(current=>({...current,[level]:[]}))}).finally(()=>{if(live)setLoading(false)});return()=>{live=false}},[path,search])
-  useEffect(()=>{if(!value)return;let live=true;api.get<PublicLocation[]>(`/locations/${value}/path`).then(async({data})=>{const lists:Record<string,PublicLocation[]>={};for(let index=0;index<data.length;index++){const level=locationLevels[index];const rows=await api.get<PublicLocation[]>('/locations',{params:{level,...(index?{parentId:data[index-1].id}:{})}});lists[level]=rows.data}if(live){setPath(data);setOptions(current=>({...current,...lists}))}}).catch(()=>undefined);return()=>{live=false}},[value])
+  useEffect(()=>{let live=true;setLoading(true);const level=locationLevels[path.length];if(!level){setLoading(false);return}const reqParams={level,...(path.length?{parentId:path[path.length-1].id}:{}),...(search.trim()?{q:search.trim()}: {})};(search.trim()?api.get<PublicLocation[]>('/locations',{params:reqParams}):cachedGet<PublicLocation[]>('/locations',reqParams,10*60_000)).then(({data})=>{if(live)setOptions(current=>({...current,[level]:data}))}).catch(()=>{if(live)setOptions(current=>({...current,[level]:[]}))}).finally(()=>{if(live)setLoading(false)});return()=>{live=false}},[path,search])
+  useEffect(()=>{if(!value)return;let live=true;cachedGet<PublicLocation[]>(`/locations/${value}/path`,undefined,10*60_000).then(async({data})=>{const results=await Promise.all(data.map(async(_,index)=>{const level=locationLevels[index];const rows=await cachedGet<PublicLocation[]>('/locations',{level,...(index?{parentId:data[index-1].id}:{})},10*60_000);return [level,rows.data] as const}));if(live){setPath(data);setOptions(current=>({...current,...Object.fromEntries(results)}))}}).catch(()=>undefined);return()=>{live=false}},[value])
   function choose(index:number,item:PublicLocation){const next=[...path.slice(0,index),item];setPath(next);onChange(item.id)}
   function chooseFromLevel(index:number,id:string){if(!id){const next=path.slice(0,index);setPath(next);onChange(next.at(-1)?.id||'');return}const item=(options[locationLevels[index]]||[]).find(row=>row.id===id);if(item)choose(index,item)}
   return <section className="customer-location-picker" aria-label="Choose a service location"><div className="customer-location-picker-head"><div><b>Service location</b><small>{selected?`${selected.name} · ${selected.serviceStatus==='ACTIVE'?'Services available':selected.serviceStatus==='COMING_SOON'?'Coming soon':'Not available'}`:'Choose an area to check coverage'}</small></div>{selected&&<button type="button" onClick={()=>{setPath([]);onChange('')}}>Clear</button>}</div><label className="customer-location-search"><Search size={14}/><input value={search} onChange={event=>setSearch(event.target.value)} placeholder="Search locations" aria-label="Search locations"/></label><div className="customer-location-selects">{locationLevels.map((level,index)=>{if(index>path.length)return null;const current=path[index];const rows=options[level]||[];return <label key={level}><span>{locationLabels[level]}</span><select value={current?.id||''} disabled={loading&&rows.length===0} onChange={event=>chooseFromLevel(index,event.target.value)}><option value="">{loading&&index===path.length?'Loading…':`Select ${locationLabels[level].toLowerCase()}`}</option>{(current&&!rows.some(item=>item.id===current.id)?[current,...rows]:rows).map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>})}</div></section>
@@ -226,7 +230,7 @@ function CustomerFavoritesPage({customerId}:{customerId:string}){
   const [compare,setCompare]=useState<string[]>([])
   const [busy,setBusy]=useState(true)
   const [error,setError]=useState('')
-  useEffect(()=>{let live=true;api.get<PublicProviderView[]>('/providers/featured',{params:{limit:24}}).then(({data})=>{if(live)setProviders(data)}).catch(failure=>{if(live)setError(messageForError(failure))}).finally(()=>{if(live)setBusy(false)});return()=>{live=false}},[])
+  useEffect(()=>{let live=true;cachedGet<PublicProviderView[]>('/providers/featured',{limit:24},2*60_000).then(({data})=>{if(live)setProviders(data)}).catch(failure=>{if(live)setError(messageForError(failure))}).finally(()=>{if(live)setBusy(false)});return()=>{live=false}},[])
   function toggleSave(id:string){setSaved(current=>{const next=current.some(item=>item.id===id)?current.filter(item=>item.id!==id):[...current,...providers.filter(item=>item.id===id)];localStorage.setItem(storageKey,JSON.stringify(next));return next})}
   function toggleCompare(id:string){setCompare(current=>current.includes(id)?current.filter(value=>value!==id):current.length<3?[...current,id]:current)}
   const savedIds=saved.map(provider=>provider.id)
@@ -242,7 +246,7 @@ function CustomerBookingDetails({bookingId,serviceId}:{bookingId:string;serviceI
   const [warranty,setWarranty]=useState<{warrantyEligible:boolean;warrantyDurationDays:number|null;warrantyTerms:string|null}|null>(null)
   const [loading,setLoading]=useState(true)
   const [error,setError]=useState('')
-  useEffect(()=>{let live=true;setLoading(true);Promise.all([api.get<BookingStatusHistory[]>(`/bookings/${bookingId}/status-history`),api.get<CustomerEvidence[]>(`/bookings/${bookingId}/evidence`),api.get<Service>(`/services/${serviceId}`)]).then(([historyResponse,evidenceResponse,serviceResponse])=>{if(live){setHistory(historyResponse.data);setEvidence(evidenceResponse.data);setWarranty({warrantyEligible:serviceResponse.data.warrantyEligible===true,warrantyDurationDays:serviceResponse.data.warrantyDurationDays??null,warrantyTerms:serviceResponse.data.warrantyTerms??null})}}).catch(failure=>{if(live)setError(messageForError(failure))}).finally(()=>{if(live)setLoading(false)});return()=>{live=false}},[bookingId,serviceId])
+  useEffect(()=>{let live=true;setLoading(true);Promise.all([api.get<BookingStatusHistory[]>(`/bookings/${bookingId}/status-history`),api.get<CustomerEvidence[]>(`/bookings/${bookingId}/evidence`),cachedGet<Service>(`/services/${serviceId}`,undefined,5*60_000)]).then(([historyResponse,evidenceResponse,serviceResponse])=>{if(live){setHistory(historyResponse.data);setEvidence(evidenceResponse.data);setWarranty({warrantyEligible:serviceResponse.data.warrantyEligible===true,warrantyDurationDays:serviceResponse.data.warrantyDurationDays??null,warrantyTerms:serviceResponse.data.warrantyTerms??null})}}).catch(failure=>{if(live)setError(messageForError(failure))}).finally(()=>{if(live)setLoading(false)});return()=>{live=false}},[bookingId,serviceId])
   async function preview(id:string){try{const{data}=await api.get<Blob>(`/bookings/evidence/${id}/preview`,{responseType:'blob'});const url=URL.createObjectURL(data);window.open(url,'_blank','noopener,noreferrer');window.setTimeout(()=>URL.revokeObjectURL(url),60_000)}catch(failure){setError(messageForError(failure))}}
   return <div className="customer-booking-extras">{error&&<p className="customer-booking-extra-error" role="alert">{error}</p>}{loading?<p className="customer-booking-extra-loading">Loading booking history and evidence…</p>:<><section><h3>Status history</h3>{history.length?<ol className="customer-booking-timeline">{history.slice().reverse().map(item=><li key={item.id}><span className="customer-booking-timeline-dot"/><div><b>{item.newStatus.replaceAll('_',' ')}</b><small>{new Date(item.occurredAt).toLocaleString('en-BD',{dateStyle:'medium',timeStyle:'short'})}{item.source?` · ${item.source.replaceAll('_',' ')}`:''}</small>{item.reason&&<p>{item.reason}</p>}</div></li>)}</ol>:<p className="customer-booking-extra-empty">No status changes have been recorded.</p>}</section><section><h3>Service warranty</h3><p className="customer-booking-extra-empty">{warranty?.warrantyEligible?`${warranty.warrantyDurationDays?`${warranty.warrantyDurationDays} day warranty. `:''}${warranty.warrantyTerms||'Warranty policy applies.'}`:'No warranty policy is listed for this service.'}</p></section><section><h3>Before and after evidence</h3>{evidence.length?<div className="customer-booking-evidence-list">{evidence.map(item=><article key={item.id}><span className="customer-module-icon"><FileText size={16}/></span><div><b>{item.stage==='BEFORE_SERVICE'?'Before service':'After service'}</b><small>{item.filename} · {new Date(item.uploadedAt).toLocaleString('en-BD',{dateStyle:'medium',timeStyle:'short'})}</small></div><button type="button" className="customer-booking-secondary" onClick={()=>void preview(item.id)}>View</button></article>)}</div>:<p className="customer-booking-extra-empty">Service evidence has not been added.</p>}</section></>}</div>
 }

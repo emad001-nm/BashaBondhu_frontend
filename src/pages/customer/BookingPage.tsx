@@ -1,16 +1,21 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
+  ArrowLeft,
+  ArrowRight,
   Check,
+  Clock3,
   ImagePlus,
   MapPin,
+  Wrench,
   X,
 } from 'lucide-react'
-import { api, messageForError, type AdminBooking, type Page, type PublicLocation } from '../../api'
+import { api, cachedGet, messageForError, readCachedSync, type AdminBooking, type Page, type PublicLocation } from '../../api'
 import CustomerAuthModal from './CustomerAuthModal'
 import CustomerHeader from './CustomerHeader'
 import CustomerFooter from './CustomerFooter'
-import { formatMoney, type HomepageMeta } from './homepageData'
+import bookingBannerImg from '../../assets/booking-banner.webp'
+import { cloudinaryUrl, formatMoney, resolveCategoryIcon, type HomepageMeta } from './homepageData'
 import type { SiteLanguage } from './homepageI18n'
 import './booking-page.css'
 
@@ -20,6 +25,7 @@ type BookingMethod = 'INSTANT_BOOKING' | 'REQUEST_QUOTATION'
 interface ServiceOption {
   id: string
   categorySlug: string
+  imageUrl?: string | null
   name: string
   description: string
   pricingMethod: 'FIXED_PRICE' | 'STARTING_FROM' | 'QUOTATION_REQUIRED' | 'INSPECTION_REQUIRED'
@@ -64,8 +70,24 @@ function toIsoFromDateAndHour(dateStr: string, hour: number): string {
 }
 
 const STEP_LABELS = {
-  en: ['Service', 'Problem', 'Address', 'Schedule', 'Method', 'Review', 'Confirm'],
-  bn: ['সেবা', 'সমস্যা', 'ঠিকানা', 'সময়', 'পদ্ধতি', 'পর্যালোচনা', 'নিশ্চিত'],
+  en: [
+    'Select Service',
+    'Describe Problem',
+    'Select Address',
+    'Select Schedule',
+    'Method',
+    'Review',
+    'Confirm',
+  ],
+  bn: [
+    'সেবা',
+    'সমস্যা',
+    'ঠিকানা',
+    'সময়',
+    'পদ্ধতি',
+    'যাচাই',
+    'নিশ্চিত',
+  ],
 }
 
 export default function BookingPage() {
@@ -80,8 +102,8 @@ export default function BookingPage() {
   const token = Boolean(sessionStorage.getItem('bb_access_token'))
   const [authMode, setAuthMode] = useState<'login' | 'register' | null>(null)
   const [step, setStep] = useState(1)
-  const [meta, setMeta] = useState<HomepageMeta | null>(null)
-  const [services, setServices] = useState<ServiceOption[]>([])
+  const [meta, setMeta] = useState<HomepageMeta | null>(() => readCachedSync<HomepageMeta>('/public/homepage-meta'))
+  const [services, setServices] = useState<ServiceOption[]>(() => readCachedSync<Page<ServiceOption>>('/services/catalog', { size: 100, sort: 'POPULARITY' })?.content || [])
   const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([])
 
   // Step 1: Service
@@ -93,7 +115,7 @@ export default function BookingPage() {
   const [specialInstructions, setSpecialInstructions] = useState('')
   const [imagePreviews, setImagePreviews] = useState<{ name: string; url: string }[]>([])
 
-  // Step 3: Address (Division → District → Upazila/Thana → Area/Locality)
+  // Step 3: Address
   const [divisions, setDivisions] = useState<PublicLocation[]>([])
   const [districts, setDistricts] = useState<PublicLocation[]>([])
   const [upazilas, setUpazilas] = useState<PublicLocation[]>([])
@@ -116,12 +138,12 @@ export default function BookingPage() {
   const [altSlotHour, setAltSlotHour] = useState<number | null>(null)
   const [urgent, setUrgent] = useState(false)
 
-  // Step 5: Booking Method
+  // Step 5: Method
   const [method, setMethod] = useState<BookingMethod>(() =>
     params.get('mode') === 'quote' ? 'REQUEST_QUOTATION' : 'INSTANT_BOOKING',
   )
 
-  // Step 6 & 7: Terms, Submit, Confirmation
+  // Step 6 & 7: Terms & Confirmation
   const [termsAccepted, setTermsAccepted] = useState(false)
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -130,9 +152,9 @@ export default function BookingPage() {
   useEffect(() => {
     let live = true
     Promise.allSettled([
-      api.get<Page<ServiceOption>>('/services', { params: { size: 100 } }),
-      api.get<PublicLocation[]>('/locations', { params: { level: 'DIVISION' } }),
-      api.get<HomepageMeta>('/public/homepage-meta'),
+      cachedGet<Page<ServiceOption>>('/services/catalog', { size: 100, sort: 'POPULARITY' }, 2 * 60_000),
+      cachedGet<PublicLocation[]>('/locations', { level: 'DIVISION' }, 10 * 60_000),
+      cachedGet<HomepageMeta>('/public/homepage-meta', undefined, 2 * 60_000),
     ]).then(([svcRes, divRes, metaRes]) => {
       if (!live) return
       if (svcRes.status === 'fulfilled') setServices(svcRes.value.data.content)
@@ -155,7 +177,7 @@ export default function BookingPage() {
     let live = true
     setDistricts([]); setDistrictId(''); setUpazilas([]); setUpazilaId(''); setAreas([]); setAreaId('')
     if (!divisionId) return
-    api.get<PublicLocation[]>('/locations', { params: { level: 'DISTRICT', parentId: divisionId } })
+    cachedGet<PublicLocation[]>('/locations', { level: 'DISTRICT', parentId: divisionId }, 10 * 60_000)
       .then(({ data }) => { if (live) setDistricts(data) })
       .catch(() => {})
     return () => { live = false }
@@ -165,7 +187,7 @@ export default function BookingPage() {
     let live = true
     setUpazilas([]); setUpazilaId(''); setAreas([]); setAreaId('')
     if (!districtId) return
-    api.get<PublicLocation[]>('/locations', { params: { level: 'UPAZILA_THANA', parentId: districtId } })
+    cachedGet<PublicLocation[]>('/locations', { level: 'UPAZILA_THANA', parentId: districtId }, 10 * 60_000)
       .then(({ data }) => { if (live) setUpazilas(data) })
       .catch(() => {})
     return () => { live = false }
@@ -175,7 +197,7 @@ export default function BookingPage() {
     let live = true
     setAreas([]); setAreaId('')
     if (!upazilaId) return
-    api.get<PublicLocation[]>('/locations', { params: { level: 'AREA_LOCALITY', parentId: upazilaId } })
+    cachedGet<PublicLocation[]>('/locations', { level: 'AREA_LOCALITY', parentId: upazilaId }, 10 * 60_000)
       .then(({ data }) => { if (live) setAreas(data) })
       .catch(() => {})
     return () => { live = false }
@@ -310,6 +332,7 @@ export default function BookingPage() {
 
   const slotLabel = TIME_SLOTS.find((s) => s.hour === slotHour)?.label || `${slotHour}:00`
   const estimatedPrice = requiresQuote ? null : selectedService?.startingPrice ?? null
+  const SelectedIcon = selectedService ? resolveCategoryIcon(selectedService.categorySlug) : Wrench
 
   return (
     <div className={`bb-site${bn ? ' is-bn' : ''}`}>
@@ -323,424 +346,447 @@ export default function BookingPage() {
         announcements={meta?.announcements || []}
       />
 
-      <main className="bb-container bk-main">
-        <div className="bk-head">
-          <h1>{bn ? 'সেবা বুক করুন' : 'Book a Service'}</h1>
-          <span>{bn ? `ধাপ ${step} / 7` : `Step ${step} of 7`}</span>
-        </div>
+      <main>
+        {/* 1. Deep Navy "Book Your Service" Hero Banner */}
+        <section className="bk-hero">
+          <div className="bk-hero-bg" aria-hidden="true">
+            <img src={bookingBannerImg} alt="" decoding="async" />
+            <div className="bk-hero-scrim" />
+          </div>
+          <div className="bb-container bk-hero-inner">
+            <h1>{bn ? 'আপনার সেবা বুক করুন' : 'Book Your Service'}</h1>
+            <p>{bn ? 'সহজ কয়েকটি ধাপ অনুসরণ করে দ্রুত সেবা বুক করুন' : 'Follow the steps to book your service easily'}</p>
+          </div>
+        </section>
 
-        <ol className="bk-stepper" aria-label="Booking steps">
-          {STEP_LABELS[lang].map((label, idx) => {
-            const num = idx + 1
-            const cls = num < step ? 'is-done' : num === step ? 'is-active' : ''
-            return (
-              <li key={label}>
-                <button
-                  type="button"
-                  className={`bk-step-btn ${cls}`}
-                  disabled={step === 7 || num > step}
-                  onClick={() => { if (num < step) { setError(''); setStep(num) } }}
-                >
-                  <small>{String(num).padStart(2, '0')}</small>
-                  <span>{label}</span>
-                </button>
-              </li>
-            )
-          })}
-        </ol>
+        <section className="bb-container bk-main">
+          <div className="bk-wizard-shell">
+            {/* 2. Connected Numbered Circle Stepper */}
+            <ol className="bk-circle-stepper" aria-label="Booking steps">
+              {STEP_LABELS[lang].map((label, idx) => {
+                const num = idx + 1
+                const isDone = num < step || step === 7
+                const isActive = num === step && step < 7
+                return (
+                  <li key={label} className={`bk-c-item${isDone ? ' is-done' : ''}${isActive ? ' is-active' : ''}`}>
+                    <button
+                      type="button"
+                      className="bk-c-btn"
+                      disabled={step === 7 || num > step}
+                      onClick={() => { if (num < step) { setError(''); setStep(num) } }}
+                    >
+                      <span className="bk-c-circle">
+                        {isDone && num < step ? <Check size={14} strokeWidth={3} /> : num}
+                      </span>
+                      <span className="bk-c-label">{label}</span>
+                    </button>
+                  </li>
+                )
+              })}
+            </ol>
 
-        {step === 7 && createdBooking ? (
-          <section className="bk-confirm-box" aria-live="polite">
-            <span className="bk-confirm-icon"><Check size={28} strokeWidth={2.5} /></span>
-            <h2>{bn ? 'বুকিং অনুরোধ সফল হয়েছে' : 'Booking Request Received'}</h2>
-            <p className="bb-muted-note">
-              {bn
-                ? 'আপনার রেফারেন্স নম্বর সংরক্ষণ করুন। ইন-অ্যাপ নোটিফিকেশন কিউ করা হয়েছে।'
-                : 'Keep this reference for tracking. An in-app notification has been queued for your account.'}
-            </p>
-            <div className="bk-ref-pill">{createdBooking.bookingReference}</div>
-            <div className="bk-review-table" style={{ textAlign: 'left' }}>
-              <div className="bk-review-row"><span>{bn ? 'সেবা' : 'Service'}</span><b>{createdBooking.serviceName || selectedService?.name}</b></div>
-              <div className="bk-review-row"><span>{bn ? 'ঠিকানা' : 'Address'}</span><b>{createdBooking.serviceAddress}</b></div>
-              <div className="bk-review-row"><span>{bn ? 'সময়' : 'Schedule'}</span><b>{visitDate} · {slotLabel}</b></div>
-              <div className="bk-review-row"><span>{bn ? 'অবস্থা' : 'Status'}</span><b>{createdBooking.status}</b></div>
-            </div>
-            <div className="bk-confirm-actions">
-              <Link className="bb-btn bb-btn-primary" to="/customer/bookings">
-                {bn ? 'আমার বুকিং দেখুন' : 'View My Bookings'}
-              </Link>
-              <Link className="bb-btn bb-btn-outline" to="/services">
-                {bn ? 'অন্য সেবা দেখুন' : 'Browse More Services'}
-              </Link>
-            </div>
-          </section>
-        ) : (
-          <div className="bk-layout">
-            <section className="bk-card">
-              {error && <p className="bb-inline-notice" role="alert">{error}</p>}
+            {step === 7 && createdBooking ? (
+              <section className="bk-confirm-box" aria-live="polite">
+                <span className="bk-confirm-icon"><Check size={28} strokeWidth={2.5} /></span>
+                <h2>{bn ? 'বুকিং অনুরোধ সফল হয়েছে' : 'Booking Request Received'}</h2>
+                <p className="bb-muted-note">
+                  {bn
+                    ? 'আপনার রেফারেন্স নম্বর সংরক্ষণ করুন। ইন-অ্যাপ নোটিফিকেশন কিউ করা হয়েছে।'
+                    : 'Keep this reference for tracking. An in-app notification has been queued for your account.'}
+                </p>
+                <div className="bk-ref-pill">{createdBooking.bookingReference}</div>
+                <div className="bk-review-table" style={{ textAlign: 'left' }}>
+                  <div className="bk-review-row"><span>{bn ? 'সেবা' : 'Service'}</span><b>{createdBooking.serviceName || selectedService?.name}</b></div>
+                  <div className="bk-review-row"><span>{bn ? 'ঠিকানা' : 'Address'}</span><b>{createdBooking.serviceAddress}</b></div>
+                  <div className="bk-review-row"><span>{bn ? 'সময়' : 'Schedule'}</span><b>{visitDate} · {slotLabel}</b></div>
+                  <div className="bk-review-row"><span>{bn ? 'অবস্থা' : 'Status'}</span><b>{createdBooking.status}</b></div>
+                </div>
+                <div className="bk-confirm-actions">
+                  <Link className="bb-btn bb-btn-primary" to="/customer/bookings">
+                    {bn ? 'আমার বুকিং দেখুন' : 'View My Bookings'}
+                  </Link>
+                  <Link className="bb-btn bb-btn-outline" to="/services">
+                    {bn ? 'অন্য সেবা দেখুন' : 'Browse More Services'}
+                  </Link>
+                </div>
+              </section>
+            ) : (
+              <div className="bk-card">
+                {error && <p className="bb-inline-notice" role="alert">{error}</p>}
 
-              {/* Step 1: Select Service */}
-              {step === 1 && (
-                <>
-                  <h2>{bn ? 'সেবা নির্বাচন করুন' : 'Select Service'}</h2>
-                  <p className="bk-card-sub">{bn ? 'ক্যাটালগ থেকে আপনার প্রয়োজনীয় সেবা বেছে নিন।' : 'Choose an active service from the catalogue.'}</p>
-                  <div className="bk-field">
-                    <label htmlFor="bk-service-select">{bn ? 'সেবা' : 'Service'}</label>
-                    <select id="bk-service-select" value={serviceId} onChange={(e) => setServiceId(e.target.value)}>
-                      <option value="">{bn ? 'একটি সেবা বেছে নিন' : 'Choose a service'}</option>
-                      {services.map((s) => (
-                        <option key={s.id} value={s.id}>{s.name}</option>
-                      ))}
-                    </select>
-                  </div>
-                  {selectedService && (
-                    <div className="bk-selected-svc">
-                      <h3>{selectedService.name}</h3>
-                      <p>{selectedService.description}</p>
-                      <div className="bk-svc-pills">
-                        <span>{selectedService.pricingMethod}</span>
-                        {selectedService.startingPrice != null && !requiresQuote && (
-                          <span>৳{formatMoney(selectedService.startingPrice, lang)}</span>
-                        )}
-                        {selectedService.estimatedMinutes && <span>~{selectedService.estimatedMinutes} min</span>}
+                {/* Step 1: Select Service — Reference Split Card */}
+                {step === 1 && (
+                  <div className="bk-step-split">
+                    <div>
+                      <h2>{bn ? 'নির্বাচিত সেবা' : 'Selected Service'}</h2>
+                      <div className="bk-selected-preview">
+                        <div className="bk-preview-thumb">
+                          {selectedService?.imageUrl?.startsWith('https://') ? (
+                            <img src={cloudinaryUrl(selectedService.imageUrl, { width: 220, height: 160, crop: 'fill' })} alt={selectedService.name} />
+                          ) : (
+                            <SelectedIcon size={28} />
+                          )}
+                        </div>
+                        <div className="bk-preview-info">
+                          <b>{selectedService ? selectedService.name : (bn ? 'কোনো সেবা নির্বাচিত হয়নি' : 'Choose a service')}</b>
+                          {selectedService ? (
+                            <>
+                              <small className="bk-preview-meta">
+                                {requiresQuote
+                                  ? (bn ? 'কোটেশন প্রয়োজন' : 'Quote required')
+                                  : selectedService.startingPrice != null
+                                    ? `৳${formatMoney(selectedService.startingPrice, lang)}+`
+                                    : (bn ? 'কোটেশন' : 'On request')}
+                                {selectedService.estimatedMinutes ? ` · ${Math.round(selectedService.estimatedMinutes / 60 * 10) / 10} hr` : ''}
+                              </small>
+                              <p>{selectedService.description}</p>
+                            </>
+                          ) : (
+                            <p>{bn ? 'ডান পাশের তালিকা থেকে আপনার প্রয়োজনীয় সেবা বেছে নিন।' : 'Pick the service you need from the selector to continue.'}</p>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  )}
-                </>
-              )}
 
-              {/* Step 2: Describe Problem */}
-              {step === 2 && (
-                <>
-                  <h2>{bn ? 'সমস্যার বিবরণ দিন' : 'Describe Problem'}</h2>
-                  <p className="bk-card-sub">{bn ? 'টেকনিশিয়ান যেন সঠিক সরঞ্জাম নিয়ে আসেন।' : 'Help the professional come prepared with the right tools.'}</p>
-                  <div className="bk-field">
-                    <label htmlFor="bk-prob-title">{bn ? 'সমস্যার শিরোনাম' : 'Problem title'}</label>
-                    <input
-                      id="bk-prob-title"
-                      value={problemTitle}
-                      onChange={(e) => setProblemTitle(e.target.value)}
-                      maxLength={160}
-                      placeholder={bn ? 'যেমন: এসি ঠান্ডা হচ্ছে না' : 'e.g. Split AC not cooling properly'}
-                    />
+                    <div>
+                      <h2>{bn ? 'সেবা পরিবর্তন বা নির্বাচন করুন' : 'Choose Service'}</h2>
+                      <div className="bk-field">
+                        <label htmlFor="bk-service-select">{bn ? 'সেবার তালিকা' : 'Service'}</label>
+                        <select id="bk-service-select" value={serviceId} onChange={(e) => { setServiceId(e.target.value); setError('') }}>
+                          <option value="">{bn ? 'একটি সেবা বেছে নিন' : 'Choose a service'}</option>
+                          {services.map((s) => (
+                            <option key={s.id} value={s.id}>{s.name}</option>
+                          ))}
+                        </select>
+                      </div>
+                      {selectedService && (
+                        <div className="bk-svc-pills">
+                          <span>{selectedService.pricingMethod.replaceAll('_', ' ')}</span>
+                          {selectedService.estimatedMinutes && <span><Clock3 size={12} /> ~{selectedService.estimatedMinutes} min</span>}
+                          {selectedService.warrantyEligible && <span>{selectedService.warrantyDurationDays ? `${selectedService.warrantyDurationDays}d warranty` : 'Warranty'}</span>}
+                        </div>
+                      )}
+                    </div>
                   </div>
-                  <div className="bk-field">
-                    <label htmlFor="bk-prob-desc">{bn ? 'বিস্তারিত বিবরণ' : 'Problem description'}</label>
-                    <textarea
-                      id="bk-prob-desc"
-                      rows={4}
-                      value={problemDescription}
-                      onChange={(e) => setProblemDescription(e.target.value)}
-                      maxLength={2000}
-                      placeholder={bn ? 'কখন থেকে সমস্যা, লক্ষণ ইত্যাদি লিখুন' : 'Share symptoms, room/floor info, or brand/model details'}
-                    />
-                  </div>
-                  <div className="bk-field">
-                    <span className="bk-label">{bn ? 'ঐচ্ছিক ছবি' : 'Optional images'}</span>
-                    <label className="bk-upload-box">
-                      <ImagePlus size={17} />
-                      <span>{bn ? 'সর্বোচ্চ ৪টি ছবি যোগ করুন (প্রিভিউ)' : 'Attach up to 4 reference photos (local preview)'}</span>
-                      <input type="file" accept="image/*" multiple hidden onChange={(e) => onPickImages(e.target.files)} />
-                    </label>
-                    {imagePreviews.length > 0 && (
-                      <div className="bk-thumb-row">
-                        {imagePreviews.map((img, i) => (
-                          <div key={img.url} className="bk-thumb">
-                            <img src={img.url} alt={img.name} />
-                            <button type="button" aria-label="Remove image" onClick={() => setImagePreviews((prev) => prev.filter((_, idx) => idx !== i))}>
-                              <X size={12} />
-                            </button>
+                )}
+
+                {/* Step 2: Describe Problem */}
+                {step === 2 && (
+                  <div className="bk-step-split">
+                    <div>
+                      <h2>{bn ? 'সমস্যার বিবরণ' : 'Problem Description'}</h2>
+                      <div className="bk-field">
+                        <label htmlFor="bk-prob-title">{bn ? 'সমস্যার শিরোনাম' : 'Problem title'}</label>
+                        <input
+                          id="bk-prob-title"
+                          value={problemTitle}
+                          onChange={(e) => setProblemTitle(e.target.value)}
+                          maxLength={160}
+                          placeholder={bn ? 'যেমন: এসি ঠান্ডা হচ্ছে না' : 'e.g. Split AC not cooling properly'}
+                        />
+                      </div>
+                      <div className="bk-field">
+                        <label htmlFor="bk-prob-desc">{bn ? 'বিস্তারিত বিবরণ' : 'Describe your problem'}</label>
+                        <textarea
+                          id="bk-prob-desc"
+                          rows={4}
+                          value={problemDescription}
+                          onChange={(e) => setProblemDescription(e.target.value)}
+                          maxLength={2000}
+                          placeholder={bn ? 'কখন থেকে সমস্যা, লক্ষণ ইত্যাদি লিখুন' : 'Share symptoms, room/floor info, or brand/model details'}
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <h2>{bn ? 'ছবি ও অতিরিক্ত তথ্য' : 'Upload Images (Optional)'}</h2>
+                      <div className="bk-field">
+                        <label className="bk-upload-box">
+                          <ImagePlus size={18} />
+                          <span>{bn ? 'সর্বোচ্চ ৪টি ছবি যোগ করুন' : 'Choose Files (up to 4 photos)'}</span>
+                          <input type="file" accept="image/*" multiple hidden onChange={(e) => onPickImages(e.target.files)} />
+                        </label>
+                        {imagePreviews.length > 0 && (
+                          <div className="bk-thumb-row">
+                            {imagePreviews.map((img, i) => (
+                              <div key={img.url} className="bk-thumb">
+                                <img src={img.url} alt={img.name} />
+                                <button type="button" aria-label="Remove image" onClick={() => setImagePreviews((prev) => prev.filter((_, idx) => idx !== i))}>
+                                  <X size={12} />
+                                </button>
+                              </div>
+                            ))}
                           </div>
+                        )}
+                      </div>
+                      <div className="bk-field">
+                        <label htmlFor="bk-instructions">{bn ? 'বিশেষ নির্দেশনা (ঐচ্ছিক)' : 'Special instructions (optional)'}</label>
+                        <input
+                          id="bk-instructions"
+                          value={specialInstructions}
+                          onChange={(e) => setSpecialInstructions(e.target.value)}
+                          maxLength={1000}
+                          placeholder={bn ? 'যেমন: লিফট নেই, গেটে কল দিন' : 'e.g. Gate pass needed, call upon arrival'}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Step 3: Select Address */}
+                {step === 3 && (
+                  <>
+                    <h2>{bn ? 'ঠিকানা নির্বাচন করুন' : 'Select Address'}</h2>
+                    <p className="bk-card-sub">{bn ? 'শুধুমাত্র সক্রিয় সেবার এলাকায় বুকিং গ্রহণ করা হয়।' : 'Booking is enabled only for active service areas.'}</p>
+
+                    {savedAddresses.length > 0 && (
+                      <div className="bk-saved-list">
+                        {savedAddresses.map((addr) => (
+                          <button
+                            key={addr.id}
+                            type="button"
+                            className={`bk-saved-item${selectedSavedId === addr.id ? ' is-selected' : ''}`}
+                            onClick={() => applySavedAddress(addr)}
+                          >
+                            <MapPin size={16} />
+                            <div>
+                              <b>{addr.label}</b>
+                              <small>{addr.formattedAddress}</small>
+                            </div>
+                          </button>
                         ))}
                       </div>
                     )}
-                  </div>
-                  <div className="bk-field">
-                    <label htmlFor="bk-instructions">{bn ? 'বিশেষ নির্দেশনা' : 'Special instructions'}</label>
-                    <input
-                      id="bk-instructions"
-                      value={specialInstructions}
-                      onChange={(e) => setSpecialInstructions(e.target.value)}
-                      maxLength={1000}
-                      placeholder={bn ? 'যেমন: লিফট নেই, গেটে কল দিন' : 'e.g. Gate pass needed, call upon arrival'}
-                    />
-                  </div>
-                </>
-              )}
 
-              {/* Step 3: Select Address */}
-              {step === 3 && (
-                <>
-                  <h2>{bn ? 'ঠিকানা নির্বাচন করুন' : 'Select Address'}</h2>
-                  <p className="bk-card-sub">{bn ? 'শুধুমাত্র সক্রিয় সেবার এলাকায় বুকিং গ্রহণ করা হয়।' : 'Booking is enabled only for active service areas.'}</p>
+                    <div className="bk-row-2">
+                      <div className="bk-field">
+                        <label htmlFor="bk-div">{bn ? 'বিভাগ' : 'Division'}</label>
+                        <select id="bk-div" value={divisionId} onChange={(e) => { setSelectedSavedId(''); setDivisionId(e.target.value) }}>
+                          <option value="">{bn ? 'বিভাগ বেছে নিন' : 'Choose division'}</option>
+                          {divisions.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                        </select>
+                      </div>
+                      <div className="bk-field">
+                        <label htmlFor="bk-dist">{bn ? 'জেলা' : 'District'}</label>
+                        <select id="bk-dist" value={districtId} onChange={(e) => { setSelectedSavedId(''); setDistrictId(e.target.value) }} disabled={!districts.length}>
+                          <option value="">{bn ? 'জেলা বেছে নিন' : 'Select district'}</option>
+                          {districts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                        </select>
+                      </div>
+                    </div>
 
-                  {savedAddresses.length > 0 && (
-                    <div className="bk-saved-list">
-                      {savedAddresses.map((addr) => (
-                        <button
-                          key={addr.id}
-                          type="button"
-                          className={`bk-saved-item${selectedSavedId === addr.id ? ' is-selected' : ''}`}
-                          onClick={() => applySavedAddress(addr)}
-                        >
-                          <MapPin size={16} />
-                          <div>
-                            <b>{addr.label}</b>
-                            <small>{addr.formattedAddress}</small>
-                          </div>
-                        </button>
-                      ))}
+                    <div className="bk-row-2">
+                      <div className="bk-field">
+                        <label htmlFor="bk-upz">{bn ? 'উপজেলা / থানা' : 'Upazila / Thana'}</label>
+                        <select id="bk-upz" value={upazilaId} onChange={(e) => { setSelectedSavedId(''); setUpazilaId(e.target.value) }} disabled={!upazilas.length}>
+                          <option value="">{bn ? 'থানা বেছে নিন' : 'Select upazila / thana'}</option>
+                          {upazilas.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                        </select>
+                      </div>
+                      <div className="bk-field">
+                        <label htmlFor="bk-area">{bn ? 'এলাকা' : 'Area / Locality'}</label>
+                        <select id="bk-area" value={areaId} onChange={(e) => { setSelectedSavedId(''); setAreaId(e.target.value) }} disabled={!areas.length}>
+                          <option value="">{bn ? 'এলাকা বেছে নিন' : 'Select area'}</option>
+                          {areas.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                        </select>
+                      </div>
                     </div>
-                  )}
 
-                  <div className="bk-row-2">
-                    <div className="bk-field">
-                      <label htmlFor="bk-div">{bn ? 'বিভাগ' : 'Division'}</label>
-                      <select id="bk-div" value={divisionId} onChange={(e) => { setSelectedSavedId(''); setDivisionId(e.target.value) }}>
-                        <option value="">{bn ? 'বিভাগ বেছে নিন' : 'Choose division'}</option>
-                        {divisions.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-                      </select>
+                    <div className="bk-row-2">
+                      <div className="bk-field">
+                        <label htmlFor="bk-house">{bn ? 'বাসা / ভবন নম্বর' : 'House / building number'}</label>
+                        <input id="bk-house" value={houseNumber} onChange={(e) => { setSelectedSavedId(''); setHouseNumber(e.target.value) }} placeholder="e.g. House 14, Flat 4B" />
+                      </div>
+                      <div className="bk-field">
+                        <label htmlFor="bk-road">{bn ? 'রোড নম্বর' : 'Road number'}</label>
+                        <input id="bk-road" value={roadNumber} onChange={(e) => { setSelectedSavedId(''); setRoadNumber(e.target.value) }} placeholder="e.g. Road 7" />
+                      </div>
                     </div>
-                    <div className="bk-field">
-                      <label htmlFor="bk-dist">{bn ? 'জেলা' : 'District'}</label>
-                      <select id="bk-dist" value={districtId} onChange={(e) => { setSelectedSavedId(''); setDistrictId(e.target.value) }} disabled={!districts.length}>
-                        <option value="">{bn ? 'জেলা বেছে নিন' : 'Select district'}</option>
-                        {districts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-                      </select>
-                    </div>
-                  </div>
 
-                  <div className="bk-row-2">
-                    <div className="bk-field">
-                      <label htmlFor="bk-upz">{bn ? 'উপজেলা / থানা' : 'Upazila / Thana'}</label>
-                      <select id="bk-upz" value={upazilaId} onChange={(e) => { setSelectedSavedId(''); setUpazilaId(e.target.value) }} disabled={!upazilas.length}>
-                        <option value="">{bn ? 'থানা বেছে নিন' : 'Select upazila / thana'}</option>
-                        {upazilas.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-                      </select>
+                    <div className="bk-row-2">
+                      <div className="bk-field">
+                        <label htmlFor="bk-postal">{bn ? 'পোস্টাল কোড (ঐচ্ছিক)' : 'Postal code (optional)'}</label>
+                        <input id="bk-postal" value={postalCode} onChange={(e) => setPostalCode(e.target.value)} placeholder="e.g. 1212" />
+                      </div>
+                      <div className="bk-field">
+                        <label htmlFor="bk-dir">{bn ? 'অতিরিক্ত নির্দেশনা' : 'Additional directions'}</label>
+                        <input id="bk-dir" value={directions} onChange={(e) => setDirections(e.target.value)} placeholder="Landmark nearby" />
+                      </div>
                     </div>
-                    <div className="bk-field">
-                      <label htmlFor="bk-area">{bn ? 'এলাকা' : 'Area / Locality'}</label>
-                      <select id="bk-area" value={areaId} onChange={(e) => { setSelectedSavedId(''); setAreaId(e.target.value) }} disabled={!areas.length}>
-                        <option value="">{bn ? 'এলাকা বেছে নিন' : 'Select area'}</option>
-                        {areas.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-                      </select>
-                    </div>
-                  </div>
 
-                  <div className="bk-row-2">
                     <div className="bk-field">
-                      <label htmlFor="bk-house">{bn ? 'বাসা / ভবন নম্বর' : 'House / building number'}</label>
-                      <input id="bk-house" value={houseNumber} onChange={(e) => { setSelectedSavedId(''); setHouseNumber(e.target.value) }} placeholder="e.g. House 14, Flat 4B" />
+                      <span className="bk-label">{bn ? 'ঠিকানার ধরন' : 'Save as'}</span>
+                      <div className="bk-label-chips">
+                        {(['HOME', 'OFFICE', 'OTHER'] as AddressLabel[]).map((lbl) => (
+                          <button
+                            key={lbl}
+                            type="button"
+                            className={`bk-chip-btn${addressLabel === lbl ? ' is-active' : ''}`}
+                            onClick={() => setAddressLabel(lbl)}
+                          >
+                            {lbl === 'HOME' ? (bn ? 'বাসা' : 'Home') : lbl === 'OFFICE' ? (bn ? 'অফিস' : 'Office') : (bn ? 'অন্যান্য' : 'Other')}
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                    <div className="bk-field">
-                      <label htmlFor="bk-road">{bn ? 'রোড নম্বর' : 'Road number'}</label>
-                      <input id="bk-road" value={roadNumber} onChange={(e) => { setSelectedSavedId(''); setRoadNumber(e.target.value) }} placeholder="e.g. Road 7" />
-                    </div>
-                  </div>
 
-                  <div className="bk-row-2">
-                    <div className="bk-field">
-                      <label htmlFor="bk-postal">{bn ? 'পোস্টাল কোড (ঐচ্ছিক)' : 'Postal code (optional)'}</label>
-                      <input id="bk-postal" value={postalCode} onChange={(e) => setPostalCode(e.target.value)} placeholder="e.g. 1212" />
-                    </div>
-                    <div className="bk-field">
-                      <label htmlFor="bk-dir">{bn ? 'অতিরিক্ত নির্দেশনা' : 'Additional directions'}</label>
-                      <input id="bk-dir" value={directions} onChange={(e) => setDirections(e.target.value)} placeholder="Landmark nearby" />
-                    </div>
-                  </div>
+                    {token && !selectedSavedId && (
+                      <label className="bk-check-card">
+                        <input type="checkbox" checked={saveAddress} onChange={(e) => setSaveAddress(e.target.checked)} />
+                        <div>
+                          <b>{bn ? 'ভবিষ্যতের জন্য সংরক্ষণ করুন' : 'Save this address to my account'}</b>
+                          <small>{bn ? 'পরবর্তী বুকিংয়ে দ্রুত ব্যবহার করা যাবে।' : 'Reuse this address on future bookings.'}</small>
+                        </div>
+                      </label>
+                    )}
+                  </>
+                )}
 
-                  <div className="bk-field">
-                    <span className="bk-label">{bn ? 'ঠিকানার ধরন' : 'Save as'}</span>
-                    <div className="bk-label-chips">
-                      {(['HOME', 'OFFICE', 'OTHER'] as AddressLabel[]).map((lbl) => (
-                        <button
-                          key={lbl}
-                          type="button"
-                          className={`bk-chip-btn${addressLabel === lbl ? ' is-active' : ''}`}
-                          onClick={() => setAddressLabel(lbl)}
-                        >
-                          {lbl === 'HOME' ? (bn ? 'বাসা' : 'Home') : lbl === 'OFFICE' ? (bn ? 'অফিস' : 'Office') : (bn ? 'অন্যান্য' : 'Other')}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                {/* Step 4: Select Schedule */}
+                {step === 4 && (
+                  <>
+                    <h2>{bn ? 'সময়সূচি বেছে নিন' : 'Select Schedule'}</h2>
+                    <p className="bk-card-sub">{bn ? 'আপনার সুবিধাজনক তারিখ ও সময় নির্বাচন করুন।' : 'Choose a preferred visit date and time window.'}</p>
 
-                  {token && !selectedSavedId && (
+                    <div className="bk-field" style={{ maxWidth: 260 }}>
+                      <label htmlFor="bk-date">{bn ? 'পছন্দের তারিখ' : 'Preferred date'}</label>
+                      <input id="bk-date" type="date" min={new Date().toISOString().slice(0, 10)} value={visitDate} onChange={(e) => setVisitDate(e.target.value)} />
+                    </div>
+
+                    <div className="bk-field">
+                      <span className="bk-label">{bn ? 'সম্ভাব্য সময়' : 'Available time slot'}</span>
+                      <div className="bk-slot-grid">
+                        {TIME_SLOTS.map((slot) => (
+                          <button
+                            key={slot.hour}
+                            type="button"
+                            className={`bk-slot${slotHour === slot.hour ? ' is-active' : ''}`}
+                            onClick={() => setSlotHour(slot.hour)}
+                          >
+                            {slot.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="bk-field">
+                      <span className="bk-label">{bn ? 'বিকল্প সময় (ঐচ্ছিক)' : 'Alternative time slot (optional)'}</span>
+                      <div className="bk-slot-grid">
+                        {TIME_SLOTS.filter((s) => s.hour !== slotHour).map((slot) => (
+                          <button
+                            key={`alt-${slot.hour}`}
+                            type="button"
+                            className={`bk-slot${altSlotHour === slot.hour ? ' is-active' : ''}`}
+                            onClick={() => setAltSlotHour((cur) => (cur === slot.hour ? null : slot.hour))}
+                          >
+                            {slot.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
                     <label className="bk-check-card">
-                      <input type="checkbox" checked={saveAddress} onChange={(e) => setSaveAddress(e.target.checked)} />
+                      <input type="checkbox" checked={urgent} onChange={(e) => setUrgent(e.target.checked)} />
                       <div>
-                        <b>{bn ? 'ভবিষ্যতের জন্য সংরক্ষণ করুন' : 'Save this address to my account'}</b>
-                        <small>{bn ? 'পরবর্তী বুকিংয়ে দ্রুত ব্যবহার করা যাবে।' : 'Reuse this address on future bookings.'}</small>
+                        <b>{bn ? 'জরুরি বুকিং অনুরোধ' : 'Urgent booking request'}</b>
+                        <small>{bn ? 'উপলব্ধ প্রোভাইডার থাকলে অগ্রাধিকার দেওয়া হবে।' : 'Prioritize earliest available provider if supported in your area.'}</small>
                       </div>
                     </label>
-                  )}
-                </>
-              )}
-
-              {/* Step 4: Select Schedule */}
-              {step === 4 && (
-                <>
-                  <h2>{bn ? 'সময়সূচি বেছে নিন' : 'Select Schedule'}</h2>
-                  <p className="bk-card-sub">{bn ? 'আপনার সুবিধাজনক তারিখ ও সময় নির্বাচন করুন।' : 'Choose a preferred visit date and time window.'}</p>
-
-                  <div className="bk-field" style={{ maxWidth: 260 }}>
-                    <label htmlFor="bk-date">{bn ? 'পছন্দের তারিখ' : 'Preferred date'}</label>
-                    <input id="bk-date" type="date" min={new Date().toISOString().slice(0, 10)} value={visitDate} onChange={(e) => setVisitDate(e.target.value)} />
-                  </div>
-
-                  <div className="bk-field">
-                    <span className="bk-label">{bn ? 'সম্ভাব্য সময়' : 'Available time slot'}</span>
-                    <div className="bk-slot-grid">
-                      {TIME_SLOTS.map((slot) => (
-                        <button
-                          key={slot.hour}
-                          type="button"
-                          className={`bk-slot${slotHour === slot.hour ? ' is-active' : ''}`}
-                          onClick={() => setSlotHour(slot.hour)}
-                        >
-                          {slot.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="bk-field">
-                    <span className="bk-label">{bn ? 'বিকল্প সময় (ঐচ্ছিক)' : 'Alternative time slot (optional)'}</span>
-                    <div className="bk-slot-grid">
-                      {TIME_SLOTS.filter((s) => s.hour !== slotHour).map((slot) => (
-                        <button
-                          key={`alt-${slot.hour}`}
-                          type="button"
-                          className={`bk-slot${altSlotHour === slot.hour ? ' is-active' : ''}`}
-                          onClick={() => setAltSlotHour((cur) => (cur === slot.hour ? null : slot.hour))}
-                        >
-                          {slot.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <label className="bk-check-card">
-                    <input type="checkbox" checked={urgent} onChange={(e) => setUrgent(e.target.checked)} />
-                    <div>
-                      <b>{bn ? 'জরুরি বুকিং অনুরোধ' : 'Urgent booking request'}</b>
-                      <small>{bn ? 'উপলব্ধ প্রোভাইডার থাকলে অগ্রাধিকার দেওয়া হবে।' : 'Prioritize earliest available provider if supported in your area.'}</small>
-                    </div>
-                  </label>
-                </>
-              )}
-
-              {/* Step 5: Select Booking Method */}
-              {step === 5 && (
-                <>
-                  <h2>{bn ? 'বুকিং পদ্ধতি নির্বাচন করুন' : 'Select Booking Method'}</h2>
-                  <p className="bk-card-sub">{bn ? 'সরাসরি বুকিং বা লিখিত কোটেশন বেছে নিন।' : 'Choose instant booking or ask verified pros for written quotations.'}</p>
-
-                  <div className="bk-method-grid">
-                    <button
-                      type="button"
-                      className={`bk-method-card${method === 'INSTANT_BOOKING' ? ' is-active' : ''}`}
-                      disabled={requiresQuote}
-                      onClick={() => setMethod('INSTANT_BOOKING')}
-                    >
-                      <b>{bn ? 'তাৎক্ষণিক বুকিং' : 'Instant booking'}</b>
-                      <p>
-                        {requiresQuote
-                          ? (bn ? 'এই সেবায় আগে কোটেশন বা পরিদর্শন প্রয়োজন।' : 'Unavailable for quotation or inspection-priced services.')
-                          : (bn ? 'নির্ধারিত/শুরুর মূল্যে দ্রুত প্রোভাইডার ম্যাচ করুন।' : 'Match directly with an available provider using the published rate.')}
-                      </p>
-                    </button>
-                    <button
-                      type="button"
-                      className={`bk-method-card${method === 'REQUEST_QUOTATION' ? ' is-active' : ''}`}
-                      onClick={() => setMethod('REQUEST_QUOTATION')}
-                    >
-                      <b>{bn ? 'কোটেশন চান' : 'Request quotation'}</b>
-                      <p>{bn ? 'একাধিক টেকনিশিয়ানের লিখিত মূল্য তুলনা করে নিশ্চিত করুন।' : 'Receive itemized quotes from providers and approve one before confirming.'}</p>
-                    </button>
-                  </div>
-                </>
-              )}
-
-              {/* Step 6: Review Booking */}
-              {step === 6 && (
-                <>
-                  <h2>{bn ? 'তথ্য যাচাই করুন' : 'Review Booking'}</h2>
-                  <p className="bk-card-sub">{bn ? 'নিশ্চিত করার আগে সব তথ্য একবার দেখে নিন।' : 'Double-check your details before submitting the request.'}</p>
-
-                  <div className="bk-review-table">
-                    <div className="bk-review-row"><span>{bn ? 'সেবা' : 'Service'}</span><b>{selectedService?.name}</b></div>
-                    <div className="bk-review-row"><span>{bn ? 'সমস্যা' : 'Problem'}</span><b>{problemTitle}</b></div>
-                    <div className="bk-review-row"><span>{bn ? 'ঠিকানা' : 'Address'}</span><b>{activeAddressText} ({addressLabel})</b></div>
-                    <div className="bk-review-row"><span>{bn ? 'সময়' : 'Schedule'}</span><b>{visitDate} · {slotLabel}{urgent ? ' (Urgent)' : ''}</b></div>
-                    <div className="bk-review-row"><span>{bn ? 'পদ্ধতি' : 'Method'}</span><b>{method === 'INSTANT_BOOKING' ? (bn ? 'তাৎক্ষণিক বুকিং' : 'Instant booking') : (bn ? 'কোটেশন অনুরোধ' : 'Request quotation')}</b></div>
-                    <div className="bk-review-row"><span>{bn ? 'আনুমানিক মূল্য' : 'Estimated price'}</span><b>{estimatedPrice != null ? `৳${formatMoney(estimatedPrice, lang)}` : (bn ? 'কোটেশনের পর নির্ধারিত' : 'Set after quotation')}</b></div>
-                    <div className="bk-review-row"><span>{bn ? 'অতিরিক্ত ফি' : 'Additional fees'}</span><b>{bn ? 'প্রযোজ্য হলে চূড়ান্ত কোটেশনে উল্লেখ থাকবে' : 'Calculated from active pricing rules if applicable'}</b></div>
-                  </div>
-
-                  <label className="bk-check-card" style={{ marginTop: 18 }}>
-                    <input type="checkbox" checked={termsAccepted} onChange={(e) => setTermsAccepted(e.target.checked)} />
-                    <div>
-                      <b>{bn ? 'আমি শর্তাবলী ও বাতিল নীতিতে সম্মত' : 'I accept the terms, conditions, and cancellation policy'}</b>
-                      <small>{bn ? 'কাজ শুরুর আগে অতিরিক্ত খরচ হলে তা আপনার অনুমোদন ছাড়া যুক্ত হবে না।' : 'No extra charges are added without your approval.'}</small>
-                    </div>
-                  </label>
-                </>
-              )}
-
-              <div className="bk-nav-actions">
-                <button
-                  type="button"
-                  className="bb-btn bb-btn-ghost"
-                  disabled={step === 1}
-                  onClick={() => { setError(''); setStep((s) => Math.max(1, s - 1)) }}
-                >
-                  {bn ? 'পেছনে' : 'Back'}
-                </button>
-
-                {step < 6 ? (
-                  <button type="button" className="bb-btn bb-btn-primary" onClick={goNext}>
-                    {bn ? 'পরবর্তী ধাপ' : 'Continue'}
-                  </button>
-                ) : (
-                  <button type="button" className="bb-btn bb-btn-primary" disabled={submitting} onClick={() => void submitBooking()}>
-                    {submitting
-                      ? (bn ? 'জমা হচ্ছে…' : 'Submitting…')
-                      : token
-                        ? (bn ? 'বুকিং নিশ্চিত করুন' : 'Confirm Booking')
-                        : (bn ? 'সাইন ইন করে নিশ্চিত করুন' : 'Sign in & Confirm')}
-                    <Check size={15} />
-                  </button>
+                  </>
                 )}
-              </div>
-            </section>
 
-            {/* Compact Live Summary Sidebar */}
-            <aside className="bk-aside" aria-label="Booking summary">
-              <h3>{bn ? 'বুকিং সারসংক্ষেপ' : 'Summary'}</h3>
-              <div className="bk-aside-row">
-                <span>{bn ? 'সেবা' : 'Service'}</span>
-                <b>{selectedService?.name || '—'}</b>
+                {/* Step 5: Booking Method */}
+                {step === 5 && (
+                  <>
+                    <h2>{bn ? 'বুকিং পদ্ধতি নির্বাচন করুন' : 'Select Booking Method'}</h2>
+                    <p className="bk-card-sub">{bn ? 'সরাসরি বুকিং বা লিখিত কোটেশন বেছে নিন।' : 'Choose instant booking or ask verified pros for written quotations.'}</p>
+
+                    <div className="bk-method-grid">
+                      <button
+                        type="button"
+                        className={`bk-method-card${method === 'INSTANT_BOOKING' ? ' is-active' : ''}`}
+                        disabled={requiresQuote}
+                        onClick={() => setMethod('INSTANT_BOOKING')}
+                      >
+                        <b>{bn ? 'তাৎক্ষণিক বুকিং' : 'Instant booking'}</b>
+                        <p>
+                          {requiresQuote
+                            ? (bn ? 'এই সেবায় আগে কোটেশন বা পরিদর্শন প্রয়োজন।' : 'Unavailable for quotation or inspection-priced services.')
+                            : (bn ? 'নির্ধারিত/শুরুর মূল্যে দ্রুত প্রোভাইডার ম্যাচ করুন।' : 'Match directly with an available provider using the published rate.')}
+                        </p>
+                      </button>
+                      <button
+                        type="button"
+                        className={`bk-method-card${method === 'REQUEST_QUOTATION' ? ' is-active' : ''}`}
+                        onClick={() => setMethod('REQUEST_QUOTATION')}
+                      >
+                        <b>{bn ? 'কোটেশন চান' : 'Request quotation'}</b>
+                        <p>{bn ? 'একাধিক টেকনিশিয়ানের লিখিত মূল্য তুলনা করে নিশ্চিত করুন।' : 'Receive itemized quotes from providers and approve one before confirming.'}</p>
+                      </button>
+                    </div>
+                  </>
+                )}
+
+                {/* Step 6: Review & Confirm */}
+                {step === 6 && (
+                  <>
+                    <h2>{bn ? 'তথ্য যাচাই করুন' : 'Review Booking'}</h2>
+                    <p className="bk-card-sub">{bn ? 'নিশ্চিত করার আগে সব তথ্য একবার দেখে নিন।' : 'Double-check your details before submitting the request.'}</p>
+
+                    <div className="bk-review-table">
+                      <div className="bk-review-row"><span>{bn ? 'সেবা' : 'Service'}</span><b>{selectedService?.name}</b></div>
+                      <div className="bk-review-row"><span>{bn ? 'সমস্যা' : 'Problem'}</span><b>{problemTitle}</b></div>
+                      <div className="bk-review-row"><span>{bn ? 'ঠিকানা' : 'Address'}</span><b>{activeAddressText} ({addressLabel})</b></div>
+                      <div className="bk-review-row"><span>{bn ? 'সময়' : 'Schedule'}</span><b>{visitDate} · {slotLabel}{urgent ? ' (Urgent)' : ''}</b></div>
+                      <div className="bk-review-row"><span>{bn ? 'পদ্ধতি' : 'Method'}</span><b>{method === 'INSTANT_BOOKING' ? (bn ? 'তাৎক্ষণিক বুকিং' : 'Instant booking') : (bn ? 'কোটেশন অনুরোধ' : 'Request quotation')}</b></div>
+                      <div className="bk-review-row"><span>{bn ? 'আনুমানিক মূল্য' : 'Estimated price'}</span><b>{estimatedPrice != null ? `৳${formatMoney(estimatedPrice, lang)}` : (bn ? 'কোটেশনের পর নির্ধারিত' : 'Set after quotation')}</b></div>
+                    </div>
+
+                    <label className="bk-check-card" style={{ marginTop: 18 }}>
+                      <input type="checkbox" checked={termsAccepted} onChange={(e) => setTermsAccepted(e.target.checked)} />
+                      <div>
+                        <b>{bn ? 'আমি শর্তাবলী ও বাতিল নীতিতে সম্মত' : 'I accept the terms, conditions, and cancellation policy'}</b>
+                        <small>{bn ? 'কাজ শুরুর আগে অতিরিক্ত খরচ হলে তা আপনার অনুমোদন ছাড়া যুক্ত হবে না।' : 'No extra charges are added without your approval.'}</small>
+                      </div>
+                    </label>
+                  </>
+                )}
+
+                {/* Bottom Wizard Bar */}
+                <div className="bk-nav-actions">
+                  <button
+                    type="button"
+                    className="bk-btn-back"
+                    disabled={step === 1}
+                    onClick={() => { setError(''); setStep((s) => Math.max(1, s - 1)) }}
+                  >
+                    <ArrowLeft size={15} /> {bn ? 'পেছনে' : 'Back'}
+                  </button>
+
+                  <div className="bk-summary-inline">
+                    <span>{selectedService ? selectedService.name : '—'}</span>
+                    <b>{estimatedPrice != null ? `৳${formatMoney(estimatedPrice, lang)}` : (bn ? 'কোটেশন' : 'Quote')}</b>
+                  </div>
+
+                  {step < 6 ? (
+                    <button type="button" className="bk-btn-next" onClick={goNext}>
+                      {bn ? 'পরবর্তী ধাপ' : 'Next Step'} <ArrowRight size={15} />
+                    </button>
+                  ) : (
+                    <button type="button" className="bk-btn-next" disabled={submitting} onClick={() => void submitBooking()}>
+                      {submitting
+                        ? (bn ? 'জমা হচ্ছে…' : 'Submitting…')
+                        : token
+                          ? (bn ? 'বুকিং নিশ্চিত করুন' : 'Confirm Booking')
+                          : (bn ? 'সাইন ইন ও নিশ্চিত' : 'Sign in & Confirm')}
+                      <Check size={15} />
+                    </button>
+                  )}
+                </div>
               </div>
-              <div className="bk-aside-row">
-                <span>{bn ? 'পদ্ধতি' : 'Method'}</span>
-                <b>{method === 'INSTANT_BOOKING' ? 'Instant' : 'Quotation'}</b>
-              </div>
-              <div className="bk-aside-row">
-                <span>{bn ? 'তারিখ' : 'Date'}</span>
-                <b>{visitDate}</b>
-              </div>
-              <div className="bk-aside-row">
-                <span>{bn ? 'সময়' : 'Time'}</span>
-                <b>{slotLabel}</b>
-              </div>
-              <div className="bk-aside-total">
-                <span>{bn ? 'আনুমানিক' : 'Estimate'}</span>
-                <span>{estimatedPrice != null ? `৳${formatMoney(estimatedPrice, lang)}` : 'Quote'}</span>
-              </div>
-            </aside>
+            )}
           </div>
-        )}
+        </section>
       </main>
 
       <CustomerFooter lang={lang} siteInfo={meta?.siteInfo} />

@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   BadgeCheck,
+  CheckCircle2,
   ChevronDown,
   Clock3,
   MapPin,
@@ -10,10 +11,11 @@ import {
   Star,
   X,
 } from 'lucide-react'
-import { cachedGet, type Page, type PublicLocation } from '../../api'
+import { cachedGet, prefetchGet, readCachedSync, type Page, type PublicLocation } from '../../api'
 import CustomerAuthModal from './CustomerAuthModal'
 import CustomerHeader from './CustomerHeader'
 import CustomerFooter from './CustomerFooter'
+import bannerHouseImg from '../../assets/promo-house.webp'
 import { cloudinaryUrl, formatMoney, resolveCategoryIcon, type HomepageMeta, type PublicCategory } from './homepageData'
 import type { SiteLanguage } from './homepageI18n'
 import './service-listing.css'
@@ -42,6 +44,27 @@ interface CatalogItem {
   bookable: boolean
 }
 
+const PRICE_PRESETS = [
+  { id: '0-500', min: '0', max: '500', labelEn: '৳0 – ৳500', labelBn: '৳০ – ৳৫০০' },
+  { id: '501-1000', min: '501', max: '1000', labelEn: '৳501 – ৳1000', labelBn: '৳৫০১ – ৳১০০০' },
+  { id: '1001+', min: '1001', max: '', labelEn: '৳1001+', labelBn: '৳১০০১+' },
+]
+
+const RATING_PRESETS = [
+  { value: '5', labelEn: '5★ & above', labelBn: '৫★ ও উপরে' },
+  { value: '4', labelEn: '4★ & above', labelBn: '৪★ ও উপরে' },
+  { value: '3', labelEn: '3★ & above', labelBn: '৩★ ও উপরে' },
+]
+
+function formatDuration(minutes: number | null, bn: boolean) {
+  if (!minutes) return null
+  if (minutes < 60) return bn ? `${minutes} মিনিট` : `${minutes} min`
+  const hrs = minutes / 60
+  if (Number.isInteger(hrs)) return bn ? `${hrs} ঘণ্টা` : `${hrs} ${hrs === 1 ? 'hr' : 'hrs'}`
+  const whole = Math.floor(hrs)
+  return bn ? `${whole}–${whole + 1} ঘণ্টা` : `${whole}–${whole + 1} hrs`
+}
+
 export default function ServiceListingPage() {
   const [params, setParams] = useSearchParams()
   const [lang, setLang] = useState<SiteLanguage>(() => (localStorage.getItem('bb_lang') === 'bn' ? 'bn' : 'en'))
@@ -67,14 +90,28 @@ export default function ServiceListingPage() {
   const [sort, setSort] = useState<CatalogSort>(() => (params.get('sort') as CatalogSort) || 'POPULARITY')
   const [page, setPage] = useState(0)
 
-  const [allCategories, setAllCategories] = useState<PublicCategory[]>([])
-  const [divisions, setDivisions] = useState<PublicLocation[]>([])
+  const [allCategories, setAllCategories] = useState<PublicCategory[]>(() => readCachedSync<PublicCategory[]>('/categories') || [])
+  const [divisions, setDivisions] = useState<PublicLocation[]>(() => readCachedSync<PublicLocation[]>('/locations', { level: 'DIVISION' }) || [])
   const [districts, setDistricts] = useState<PublicLocation[]>([])
-  const [meta, setMeta] = useState<HomepageMeta | null>(null)
-  const [items, setItems] = useState<CatalogItem[]>([])
-  const [totalElements, setTotalElements] = useState(0)
-  const [totalPages, setTotalPages] = useState(0)
-  const [loading, setLoading] = useState(true)
+  const [meta, setMeta] = useState<HomepageMeta | null>(() => readCachedSync<HomepageMeta>('/public/homepage-meta'))
+  const initialCatalogParams = {
+    ...(debouncedQuery ? { q: debouncedQuery } : {}),
+    ...(category ? { category } : {}),
+    ...(subcategory ? { subcategory } : {}),
+    ...(districtId || divisionId ? { locationId: districtId || divisionId } : {}),
+    availableOnly,
+    ...(minPrice !== '' ? { minPrice: Number(minPrice) } : {}),
+    ...(maxPrice !== '' ? { maxPrice: Number(maxPrice) } : {}),
+    ...(minRating ? { minRating: Number(minRating) } : {}),
+    sort,
+    page,
+    size: 12,
+  }
+  const initialCatalog = readCachedSync<Page<CatalogItem>>('/services/catalog', initialCatalogParams)
+  const [items, setItems] = useState<CatalogItem[]>(() => initialCatalog?.content || [])
+  const [totalElements, setTotalElements] = useState(() => initialCatalog?.totalElements || 0)
+  const [totalPages, setTotalPages] = useState(() => initialCatalog?.totalPages || 0)
+  const [loading, setLoading] = useState(() => !initialCatalog)
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -140,21 +177,30 @@ export default function ServiceListingPage() {
   const effectiveLocationId = districtId || divisionId || ''
   useEffect(() => {
     let live = true
-    setLoading(true)
-    setError('')
-    cachedGet<Page<CatalogItem>>('/services/catalog', {
+    const reqParams = {
       ...(debouncedQuery ? { q: debouncedQuery } : {}),
       ...(category ? { category } : {}),
       ...(subcategory ? { subcategory } : {}),
       ...(effectiveLocationId ? { locationId: effectiveLocationId } : {}),
       availableOnly,
-      ...(minPrice ? { minPrice: Number(minPrice) } : {}),
-      ...(maxPrice ? { maxPrice: Number(maxPrice) } : {}),
+      ...(minPrice !== '' ? { minPrice: Number(minPrice) } : {}),
+      ...(maxPrice !== '' ? { maxPrice: Number(maxPrice) } : {}),
       ...(minRating ? { minRating: Number(minRating) } : {}),
       sort,
       page,
       size: 12,
-    }, 60_000)
+    }
+    const cached = readCachedSync<Page<CatalogItem>>('/services/catalog', reqParams)
+    if (cached) {
+      setItems(cached.content)
+      setTotalElements(cached.totalElements)
+      setTotalPages(cached.totalPages)
+      setLoading(false)
+    } else {
+      setLoading(true)
+    }
+    setError('')
+    cachedGet<Page<CatalogItem>>('/services/catalog', reqParams, 60_000)
       .then(({ data }) => {
         if (!live) return
         setItems(data.content)
@@ -162,17 +208,24 @@ export default function ServiceListingPage() {
         setTotalPages(data.totalPages)
       })
       .catch(() => {
-        if (!live) return
-        setItems([])
-        setError(bn ? 'এই মুহূর্তে সেবা লোড করা যায়নি।' : 'Could not load services right now.')
+        if (live && !cached) {
+          setItems([])
+          setError(bn ? 'এই মুহূর্তে সেবা লোড করা যায়নি।' : 'Could not load services right now.')
+        }
       })
       .finally(() => { if (live) setLoading(false) })
     return () => { live = false }
-  }, [debouncedQuery, category, subcategory, effectiveLocationId, availableOnly, minPrice, maxPrice, minRating, sort, page])
+  }, [debouncedQuery, category, subcategory, effectiveLocationId, availableOnly, minPrice, maxPrice, minRating, sort, page, bn])
 
   const areaName = districts.find((d) => d.id === districtId)?.name || divisions.find((d) => d.id === divisionId)?.name || ''
   const coverageState = items[0]?.coverageStatus || 'UNSPECIFIED'
-  const hasFilters = Boolean(debouncedQuery || category || subcategory || availableOnly || minPrice || maxPrice || minRating)
+  const hasFilters = Boolean(debouncedQuery || category || subcategory || availableOnly || minPrice !== '' || maxPrice !== '' || minRating)
+
+  function handleSearchSubmit(e: FormEvent) {
+    e.preventDefault()
+    setDebouncedQuery(query.trim())
+    setPage(0)
+  }
 
   function clearFilters() {
     setQuery(''); setDebouncedQuery(''); setCategory(''); setSubcategory('')
@@ -180,11 +233,27 @@ export default function ServiceListingPage() {
     setSort('POPULARITY'); setPage(0)
   }
 
+  function togglePricePreset(min: string, max: string) {
+    if (minPrice === min && maxPrice === max) {
+      setMinPrice('')
+      setMaxPrice('')
+    } else {
+      setMinPrice(min)
+      setMaxPrice(max)
+    }
+    setPage(0)
+  }
+
+  function toggleRatingPreset(value: string) {
+    setMinRating((current) => (current === value ? '' : value))
+    setPage(0)
+  }
+
   function availBadge(item: CatalogItem) {
-    if (item.coverageStatus === 'ACTIVE') return { text: bn ? `চালু · ${item.availableProviders} জন` : `Available · ${item.availableProviders}`, cls: 'is-active' }
+    if (item.coverageStatus === 'ACTIVE') return { text: bn ? 'উপলব্ধ' : 'Available', cls: 'is-active' }
     if (item.coverageStatus === 'COMING_SOON') return { text: bn ? 'শীঘ্রই আসছে' : 'Coming soon', cls: 'is-soon' }
-    if (item.coverageStatus === 'NOT_AVAILABLE') return { text: bn ? 'এখানে চালু নেই' : 'Unavailable here', cls: 'is-off' }
-    return { text: bn ? 'এলাকা বেছে নিন' : 'Pick location', cls: '' }
+    if (item.coverageStatus === 'NOT_AVAILABLE') return { text: bn ? 'চালু নেই' : 'Unavailable', cls: 'is-off' }
+    return { text: bn ? 'এলাকা দেখুন' : 'Check area', cls: 'is-neutral' }
   }
 
   return (
@@ -199,246 +268,343 @@ export default function ServiceListingPage() {
         announcements={meta?.announcements || []}
       />
 
-      <main className="bb-container sl-main">
-        <div className="sl-head">
-          <div>
-            <h1>{bn ? 'সব সেবা' : 'All Services'}</h1>
-            <p>{bn ? 'মূল্য, রেটিং ও এলাকা অনুযায়ী সেবা খুঁজুন।' : 'Compare pricing, ratings, and live availability in your area.'}</p>
+      <main>
+        {/* 1. Deep Navy "Our Services" Hero Banner */}
+        <section className="sl-hero">
+          <div className="sl-hero-bg" aria-hidden="true">
+            <img src={bannerHouseImg} alt="" decoding="async" />
+            <div className="sl-hero-scrim" />
           </div>
-          <span className="sl-count">{loading ? '…' : `${totalElements} ${bn ? 'টি সেবা' : totalElements === 1 ? 'service' : 'services'}`}</span>
-        </div>
-
-        <div className="sl-toolbar">
-          <label className="sl-search">
-            <Search size={17} />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={bn ? 'সেবার নাম লিখুন…' : 'Search by service name…'}
-              aria-label="Search services"
-            />
-            {query && (
-              <button type="button" className="bb-link-btn" aria-label="Clear search" onClick={() => setQuery('')}>
-                <X size={15} />
-              </button>
-            )}
-          </label>
-
-          <label className="sl-sort">
-            <span>{bn ? 'সাজান' : 'Sort'}</span>
-            <select value={sort} onChange={(e) => { setSort(e.target.value as CatalogSort); setPage(0) }} aria-label="Sort services">
-              <option value="POPULARITY">{bn ? 'জনপ্রিয়তা' : 'Popularity'}</option>
-              <option value="PRICE_ASC">{bn ? 'মূল্য: কম → বেশি' : 'Price: Low to high'}</option>
-              <option value="PRICE_DESC">{bn ? 'মূল্য: বেশি → কম' : 'Price: High to low'}</option>
-              <option value="RATING">{bn ? 'রেটিং' : 'Rating'}</option>
-              <option value="AVAILABILITY">{bn ? 'প্রাপ্যতা' : 'Availability'}</option>
-            </select>
-            <ChevronDown size={14} />
-          </label>
-
-          <button type="button" className="bb-btn bb-btn-outline bb-btn-sm sl-filter-btn" onClick={() => setFiltersOpen(true)}>
-            <SlidersHorizontal size={15} /> {bn ? 'ফিল্টার' : 'Filters'}
-          </button>
-        </div>
-
-        {!effectiveLocationId ? (
-          <div className="sl-status-bar is-neutral">
-            <MapPin size={15} />
-            <span>{bn ? 'বুকিং প্রাপ্যতা দেখতে একটি বিভাগ বেছে নিন।' : 'Select a division to see which services are bookable in your area.'}</span>
+          <div className="bb-container sl-hero-inner">
+            <h1>{bn ? 'আমাদের সেবাসমূহ' : 'Our Services'}</h1>
+            <p>{bn ? 'আপনার বাসার জন্য সঠিক সেবাটি খুঁজে নিন' : 'Find the right service for your home'}</p>
           </div>
-        ) : coverageState === 'ACTIVE' ? (
-          <div className="sl-status-bar is-active">
-            <BadgeCheck size={15} />
-            <span>{bn ? `${areaName} এলাকায় সেবা চালু আছে।` : `Active coverage in ${areaName}.`}</span>
-          </div>
-        ) : coverageState === 'COMING_SOON' ? (
-          <div className="sl-status-bar is-soon">
-            <Clock3 size={15} />
-            <span>{bn ? `${areaName} এলাকায় শীঘ্রই চালু হবে।` : `${areaName} is coming soon.`}</span>
-          </div>
-        ) : coverageState === 'NOT_AVAILABLE' ? (
-          <div className="sl-status-bar is-off">
-            <MapPin size={15} />
-            <span>{bn ? `${areaName} এলাকায় এখনো সেবা চালু হয়নি।` : `Not yet active in ${areaName}.`}</span>
-          </div>
-        ) : null}
+        </section>
 
-        <div className="sl-layout">
-          {filtersOpen && <button type="button" className="sl-scrim" aria-label="Close filters" onClick={() => setFiltersOpen(false)} />}
-          <aside className={`sl-filters${filtersOpen ? ' is-open' : ''}`} aria-label="Filters">
-            <div className="sl-filters-head">
-              <span>{bn ? 'ফিল্টার' : 'Filters'}</span>
-              <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-                {hasFilters && <button type="button" className="sl-clear-btn" onClick={clearFilters}>{bn ? 'সব মুছুন' : 'Reset'}</button>}
+        {/* 2. Unified Horizontal Search Bar */}
+        <section className="bb-container sl-search-wrap">
+          <form className="sl-unified-search" onSubmit={handleSearchSubmit}>
+            <label className="sl-u-field">
+              <Search size={17} />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={bn ? 'সেবা খুঁজুন…' : 'Search services...'}
+                aria-label={bn ? 'সেবা খুঁজুন' : 'Search services'}
+              />
+              {query && (
+                <button type="button" className="bb-link-btn" aria-label="Clear search" onClick={() => { setQuery(''); setDebouncedQuery(''); setPage(0) }}>
+                  <X size={15} />
+                </button>
+              )}
+            </label>
+
+            <label className="sl-u-select">
+              <select
+                value={category}
+                onChange={(e) => { setCategory(e.target.value); setSubcategory(''); setPage(0) }}
+                aria-label={bn ? 'ক্যাটাগরি' : 'Category'}
+              >
+                <option value="">{bn ? 'সব ক্যাটাগরি' : 'All Categories'}</option>
+                {parentCategories.map((c) => <option key={c.id} value={c.slug}>{c.name}</option>)}
+              </select>
+              <ChevronDown size={14} />
+            </label>
+
+            <label className="sl-u-select sl-u-loc">
+              <MapPin size={15} />
+              <select
+                value={divisionId}
+                onChange={(e) => { setDivisionId(e.target.value); setDistrictId(''); setPage(0) }}
+                aria-label={bn ? 'বিভাগ' : 'Location'}
+              >
+                <option value="">{bn ? 'সব বিভাগ' : 'All Locations'}</option>
+                {divisions.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </select>
+              <ChevronDown size={14} />
+            </label>
+
+            <button type="submit" className="sl-u-btn">
+              {bn ? 'খুঁজুন' : 'Search'}
+            </button>
+
+            <button
+              type="button"
+              className="bb-btn bb-btn-outline sl-filter-btn"
+              onClick={() => setFiltersOpen(true)}
+            >
+              <SlidersHorizontal size={15} /> {bn ? 'ফিল্টার' : 'Filters'}
+            </button>
+          </form>
+        </section>
+
+        {/* 3. Main Catalog Layout: Sidebar "Filter By" + Results Grid */}
+        <section className="bb-container sl-main">
+          <div className="sl-layout">
+            {filtersOpen && <button type="button" className="sl-scrim" aria-label="Close filters" onClick={() => setFiltersOpen(false)} />}
+            <aside className={`sl-filters${filtersOpen ? ' is-open' : ''}`} aria-label={bn ? 'ফিল্টার' : 'Filter By'}>
+              <div className="sl-filters-head">
+                <h2>{bn ? 'ফিল্টার করুন' : 'Filter By'}</h2>
                 <button type="button" className="bb-icon-btn sl-filters-close" aria-label="Close filters" onClick={() => setFiltersOpen(false)}>
                   <X size={16} />
                 </button>
               </div>
-            </div>
 
-            <fieldset className="sl-group">
-              <legend>{bn ? 'এলাকা' : 'Location'}</legend>
-              <select value={divisionId} onChange={(e) => { setDivisionId(e.target.value); setDistrictId(''); setPage(0) }}>
-                <option value="">{bn ? 'বিভাগ বেছে নিন' : 'Choose division'}</option>
-                {divisions.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-              </select>
-              {districts.length > 0 && (
-                <select value={districtId} onChange={(e) => { setDistrictId(e.target.value); setPage(0) }}>
-                  <option value="">{bn ? 'যেকোনো জেলা' : 'Any district'}</option>
-                  {districts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-                </select>
-              )}
-              <label className="sl-check">
-                <input type="checkbox" checked={availableOnly} onChange={(e) => { setAvailableOnly(e.target.checked); setPage(0) }} />
-                <span>{bn ? 'শুধু বুকযোগ্য সেবা' : 'Bookable only'}</span>
-              </label>
-            </fieldset>
+              <fieldset className="sl-group">
+                <legend>{bn ? 'ক্যাটাগরি' : 'Category'}</legend>
+                <label className="sl-select-wrap">
+                  <select value={category} onChange={(e) => { setCategory(e.target.value); setSubcategory(''); setPage(0) }}>
+                    <option value="">{bn ? 'সব ক্যাটাগরি' : 'All Categories'}</option>
+                    {parentCategories.map((c) => <option key={c.id} value={c.slug}>{c.name}</option>)}
+                  </select>
+                  <ChevronDown size={14} />
+                </label>
+              </fieldset>
 
-            <fieldset className="sl-group">
-              <legend>{bn ? 'ক্যাটাগরি' : 'Category'}</legend>
-              <select value={category} onChange={(e) => { setCategory(e.target.value); setSubcategory(''); setPage(0) }}>
-                <option value="">{bn ? 'সব ক্যাটাগরি' : 'All categories'}</option>
-                {parentCategories.map((c) => <option key={c.id} value={c.slug}>{c.name}</option>)}
-              </select>
-            </fieldset>
-
-            {subcategories.length > 0 && (
               <fieldset className="sl-group">
                 <legend>{bn ? 'সাব-ক্যাটাগরি' : 'Subcategory'}</legend>
-                <select value={subcategory} onChange={(e) => { setSubcategory(e.target.value); setPage(0) }}>
-                  <option value="">{bn ? 'সব সাব-ক্যাটাগরি' : 'All subcategories'}</option>
-                  {subcategories.map((sub) => <option key={sub.id} value={sub.slug}>{sub.name}</option>)}
-                </select>
-              </fieldset>
-            )}
-
-            <fieldset className="sl-group">
-              <legend>{bn ? 'মূল্যের সীমা (৳)' : 'Price range (৳)'}</legend>
-              <div className="sl-price-pair">
-                <input type="number" min={0} value={minPrice} onChange={(e) => { setMinPrice(e.target.value); setPage(0) }} placeholder="Min" />
-                <span>–</span>
-                <input type="number" min={0} value={maxPrice} onChange={(e) => { setMaxPrice(e.target.value); setPage(0) }} placeholder="Max" />
-              </div>
-            </fieldset>
-
-            <fieldset className="sl-group">
-              <legend>{bn ? 'ন্যূনতম রেটিং' : 'Rating'}</legend>
-              <div className="sl-chips">
-                {[{ v: '', l: bn ? 'সব' : 'Any' }, { v: '4.5', l: '4.5+' }, { v: '4', l: '4.0+' }, { v: '3', l: '3.0+' }].map((opt) => (
-                  <button
-                    key={opt.v || 'any'}
-                    type="button"
-                    className={`sl-chip${minRating === opt.v ? ' is-selected' : ''}`}
-                    onClick={() => { setMinRating(opt.v); setPage(0) }}
+                <label className="sl-select-wrap">
+                  <select
+                    value={subcategory}
+                    disabled={subcategories.length === 0}
+                    onChange={(e) => { setSubcategory(e.target.value); setPage(0) }}
                   >
-                    {opt.v && <Star size={12} fill="currentColor" style={{ color: '#c4870b' }} />}
-                    {opt.l}
-                  </button>
-                ))}
-              </div>
-            </fieldset>
-          </aside>
+                    <option value="">{bn ? 'সব' : 'All'}</option>
+                    {subcategories.map((sub) => <option key={sub.id} value={sub.slug}>{sub.name}</option>)}
+                  </select>
+                  <ChevronDown size={14} />
+                </label>
+              </fieldset>
 
-          <section aria-live="polite">
-            {error && <p className="bb-inline-notice">{error}</p>}
-            {loading ? (
-              <div className="sl-grid">
-                {Array.from({ length: 6 }, (_, i) => <div key={i} className="sl-skeleton" />)}
-              </div>
-            ) : items.length > 0 ? (
-              <>
-                <div className="sl-grid">
-                  {items.map((item) => {
-                    const Icon = resolveCategoryIcon(item.categorySlug, item.iconKey)
-                    const avail = availBadge(item)
-                    const priceText =
-                      item.pricingMethod === 'QUOTATION_REQUIRED'
-                        ? (bn ? 'কোটেশন প্রয়োজন' : 'Quotation required')
-                        : item.pricingMethod === 'INSPECTION_REQUIRED'
-                          ? (bn ? 'পরিদর্শন প্রয়োজন' : 'Inspection required')
-                          : item.startingPrice == null
-                            ? (bn ? 'কোটেশন প্রয়োজন' : 'Quote on request')
-                            : item.pricingMethod === 'FIXED_PRICE'
-                              ? `৳${formatMoney(item.startingPrice, lang)}`
-                              : `${bn ? '৳' + formatMoney(item.startingPrice, lang) + ' থেকে' : 'From ৳' + formatMoney(item.startingPrice, lang)}`
+              <fieldset className="sl-group">
+                <legend>{bn ? 'এলাকা' : 'Location'}</legend>
+                <label className="sl-select-wrap">
+                  <select value={divisionId} onChange={(e) => { setDivisionId(e.target.value); setDistrictId(''); setPage(0) }}>
+                    <option value="">{bn ? 'সব বিভাগ' : 'All Divisions'}</option>
+                    {divisions.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                  </select>
+                  <ChevronDown size={14} />
+                </label>
+                {districts.length > 0 && (
+                  <label className="sl-select-wrap">
+                    <select value={districtId} onChange={(e) => { setDistrictId(e.target.value); setPage(0) }}>
+                      <option value="">{bn ? 'যেকোনো জেলা' : 'Any district'}</option>
+                      {districts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                    </select>
+                    <ChevronDown size={14} />
+                  </label>
+                )}
+                <label className="sl-check">
+                  <input type="checkbox" checked={availableOnly} onChange={(e) => { setAvailableOnly(e.target.checked); setPage(0) }} />
+                  <span>{bn ? 'শুধু বুকযোগ্য সেবা' : 'Available only'}</span>
+                </label>
+              </fieldset>
 
+              <fieldset className="sl-group">
+                <legend>{bn ? 'মূল্যের সীমা' : 'Price Range'}</legend>
+                <div className="sl-check-list">
+                  {PRICE_PRESETS.map((preset) => {
+                    const checked = minPrice === preset.min && maxPrice === preset.max
                     return (
-                      <article key={item.id} className="sl-card">
-                        <div className="sl-media">
-                          {item.imageUrl?.startsWith('https://') ? (
-                            <img src={cloudinaryUrl(item.imageUrl, { width: 480, height: 320, crop: 'fill' })} alt={item.name} loading="lazy" decoding="async" />
-                          ) : (
-                            <span className="sl-icon-tile">
-                              <Icon size={26} strokeWidth={1.6} />
-                            </span>
-                          )}
-                          <span className={`sl-avail ${avail.cls}`}>{avail.text}</span>
-                        </div>
-
-                        <div className="sl-body">
-                          <div className="sl-meta-row">
-                            <span>{item.categoryName}</span>
-                            {item.averageRating != null && (
-                              <span className="sl-rating">
-                                <Star size={12} className="bb-star-icon" />
-                                {`${item.averageRating.toFixed(1)} (${item.reviewCount})`}
-                              </span>
-                            )}
-                          </div>
-                          <h2>{item.name}</h2>
-                          <p>{item.description}</p>
-                          <div className="sl-specs">
-                            {item.estimatedMinutes && <span><Clock3 size={12} />{item.estimatedMinutes} min</span>}
-                            {item.warrantyEligible && (
-                              <span style={{ color: 'var(--bb-teal-dark)', fontWeight: 600 }}>
-                                <BadgeCheck size={12} />
-                                {item.warrantyDurationDays ? `${item.warrantyDurationDays}d warranty` : 'Warranty'}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        <footer className="sl-foot">
-                          <div className="sl-price">
-                            <strong>{priceText}</strong>
-                            {item.pricingMethod === 'FIXED_PRICE' && item.startingPrice != null && (
-                              <small>{bn ? 'নির্ধারিত মূল্য' : 'Fixed price'}</small>
-                            )}
-                          </div>
-                          <Link
-                            className="bb-btn bb-btn-outline bb-btn-sm"
-                            to={`/services/${item.id}${effectiveLocationId ? `?locationId=${encodeURIComponent(effectiveLocationId)}` : ''}`}
-                          >
-                            {bn ? 'বিস্তারিত' : 'View Details'}
-                          </Link>
-                        </footer>
-                      </article>
+                      <label key={preset.id} className="sl-check">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => togglePricePreset(preset.min, preset.max)}
+                        />
+                        <span>{bn ? preset.labelBn : preset.labelEn}</span>
+                      </label>
                     )
                   })}
                 </div>
+              </fieldset>
 
-                {totalPages > 1 && (
-                  <nav className="sl-pagination" aria-label="Pagination">
-                    <button type="button" className="bb-btn bb-btn-outline bb-btn-sm" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>
-                      {bn ? 'আগের' : 'Previous'}
-                    </button>
-                    <span>{page + 1} / {totalPages}</span>
-                    <button type="button" className="bb-btn bb-btn-outline bb-btn-sm" disabled={page + 1 >= totalPages} onClick={() => setPage((p) => p + 1)}>
-                      {bn ? 'পরের' : 'Next'}
-                    </button>
-                  </nav>
-                )}
-              </>
-            ) : (
-              <div className="bb-empty-card">
-                <Search size={20} />
-                <b>{bn ? 'কোনো সেবা পাওয়া যায়নি' : 'No matching services found'}</b>
-                <p>{bn ? 'অন্য ফিল্টার বা কীওয়ার্ড দিয়ে চেষ্টা করুন।' : 'Try adjusting your search or clearing filters.'}</p>
-                {hasFilters && <button type="button" className="bb-btn bb-btn-outline bb-btn-sm" onClick={clearFilters}>{bn ? 'সব মুছুন' : 'Reset filters'}</button>}
+              <fieldset className="sl-group">
+                <legend>{bn ? 'রেটিং' : 'Rating'}</legend>
+                <div className="sl-check-list">
+                  {RATING_PRESETS.map((preset) => {
+                    const checked = minRating === preset.value
+                    return (
+                      <label key={preset.value} className="sl-check">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleRatingPreset(preset.value)}
+                        />
+                        <span className="sl-rating-opt">
+                          <b>{bn ? preset.labelBn.split(' ')[0] : preset.value}</b>
+                          <Star size={13} className="bb-star-icon" />
+                          {bn ? 'ও উপরে' : '& above'}
+                        </span>
+                      </label>
+                    )
+                  })}
+                </div>
+              </fieldset>
+
+              <button
+                type="button"
+                className="sl-reset-btn"
+                onClick={clearFilters}
+                disabled={!hasFilters && sort === 'POPULARITY'}
+              >
+                {bn ? 'ফিল্টার রিসেট করুন' : 'Reset Filters'}
+              </button>
+            </aside>
+
+            <section className="sl-results" aria-live="polite">
+              <div className="sl-results-top">
+                <div className="sl-results-meta">
+                  <span className="sl-count">
+                    {loading ? '…' : `${totalElements} ${bn ? 'টি সেবা' : totalElements === 1 ? 'service' : 'services'}`}
+                  </span>
+                  {effectiveLocationId && coverageState !== 'UNSPECIFIED' && (
+                    <span className={`sl-cov-pill is-${coverageState === 'ACTIVE' ? 'active' : coverageState === 'COMING_SOON' ? 'soon' : 'off'}`}>
+                      {coverageState === 'ACTIVE' ? <BadgeCheck size={13} /> : coverageState === 'COMING_SOON' ? <Clock3 size={13} /> : <MapPin size={13} />}
+                      {coverageState === 'ACTIVE'
+                        ? (bn ? `${areaName} চালু` : `Active in ${areaName}`)
+                        : coverageState === 'COMING_SOON'
+                          ? (bn ? `${areaName} শীঘ্রই আসছে` : `${areaName} coming soon`)
+                          : (bn ? `${areaName} চালু নেই` : `Not active in ${areaName}`)}
+                    </span>
+                  )}
+                </div>
+
+                <label className="sl-sort">
+                  <span>{bn ? 'সাজান:' : 'Sort by:'}</span>
+                  <div className="sl-sort-box">
+                    <select value={sort} onChange={(e) => { setSort(e.target.value as CatalogSort); setPage(0) }} aria-label="Sort services">
+                      <option value="POPULARITY">{bn ? 'জনপ্রিয়তা' : 'Popularity'}</option>
+                      <option value="PRICE_ASC">{bn ? 'মূল্য: কম → বেশি' : 'Price: Low to High'}</option>
+                      <option value="PRICE_DESC">{bn ? 'মূল্য: বেশি → কম' : 'Price: High to Low'}</option>
+                      <option value="RATING">{bn ? 'সর্বোচ্চ রেটিং' : 'Top Rated'}</option>
+                      <option value="AVAILABILITY">{bn ? 'প্রাপ্যতা' : 'Availability'}</option>
+                    </select>
+                    <ChevronDown size={14} />
+                  </div>
+                </label>
               </div>
-            )}
-          </section>
-        </div>
+
+              {error && <p className="bb-inline-notice">{error}</p>}
+
+              {loading ? (
+                <div className="sl-grid">
+                  {Array.from({ length: 4 }, (_, i) => <div key={i} className="sl-skeleton" />)}
+                </div>
+              ) : items.length > 0 ? (
+                <>
+                  <div className="sl-grid">
+                    {items.map((item) => {
+                      const Icon = resolveCategoryIcon(item.categorySlug, item.iconKey)
+                      const avail = availBadge(item)
+                      const durationLabel = formatDuration(item.estimatedMinutes, bn)
+                      const priceText =
+                        item.pricingMethod === 'QUOTATION_REQUIRED'
+                          ? (bn ? 'কোটেশন প্রয়োজন' : 'Quote required')
+                          : item.pricingMethod === 'INSPECTION_REQUIRED'
+                            ? (bn ? 'পরিদর্শন প্রয়োজন' : 'Inspection')
+                            : item.startingPrice == null
+                              ? (bn ? 'কোটেশন' : 'Quote')
+                              : item.pricingMethod === 'FIXED_PRICE'
+                                ? `৳${formatMoney(item.startingPrice, lang)}`
+                                : `৳${formatMoney(item.startingPrice, lang)}+`
+
+                      return (
+                        <article key={item.id} className="sl-card">
+                          <Link
+                            to={`/services/${item.id}${effectiveLocationId ? `?locationId=${encodeURIComponent(effectiveLocationId)}` : ''}`}
+                            className="sl-media"
+                            aria-label={item.name}
+                            onMouseEnter={() => prefetchGet(`/services/${item.id}/details`, effectiveLocationId ? { locationId: effectiveLocationId } : undefined, 120_000)}
+                          >
+                            {item.imageUrl?.startsWith('https://') ? (
+                              <img src={cloudinaryUrl(item.imageUrl, { width: 640, height: 380, crop: 'fill' })} alt={item.name} loading="lazy" decoding="async" />
+                            ) : (
+                              <div className="sl-icon-tile">
+                                <span className="sl-icon-tile-circle">
+                                  <Icon size={28} strokeWidth={1.8} />
+                                </span>
+                                <span>{item.categoryName}</span>
+                              </div>
+                            )}
+                          </Link>
+
+                          <div className="sl-body">
+                            <h2>{item.name}</h2>
+                            <p>{item.description}</p>
+
+                            <div className="sl-info-grid">
+                              <strong className="sl-card-price">{priceText}</strong>
+                              <span className="sl-rating">
+                                {item.averageRating != null ? (
+                                  <>
+                                    <Star size={14} className="bb-star-icon" />
+                                    <b>{item.averageRating.toFixed(1)}</b>
+                                    <small>({item.reviewCount})</small>
+                                  </>
+                                ) : (
+                                  <small>{item.categoryName}</small>
+                                )}
+                              </span>
+
+                              <span className="sl-card-duration">
+                                {durationLabel ? (
+                                  <>
+                                    <Clock3 size={14} />
+                                    {durationLabel}
+                                  </>
+                                ) : item.warrantyEligible ? (
+                                  <>
+                                    <BadgeCheck size={14} />
+                                    {item.warrantyDurationDays ? `${item.warrantyDurationDays}d warranty` : 'Warranty'}
+                                  </>
+                                ) : (
+                                  item.categoryName
+                                )}
+                              </span>
+
+                              <span className={`sl-avail-pill ${avail.cls}`}>
+                                <CheckCircle2 size={12} />
+                                {avail.text}
+                              </span>
+                            </div>
+
+                            <Link
+                              className="sl-view-btn"
+                              to={`/services/${item.id}${effectiveLocationId ? `?locationId=${encodeURIComponent(effectiveLocationId)}` : ''}`}
+                              onMouseEnter={() => prefetchGet(`/services/${item.id}/details`, effectiveLocationId ? { locationId: effectiveLocationId } : undefined, 120_000)}
+                            >
+                              {bn ? 'বিস্তারিত দেখুন' : 'View Details'}
+                            </Link>
+                          </div>
+                        </article>
+                      )
+                    })}
+                  </div>
+
+                  {totalPages > 1 && (
+                    <nav className="sl-pagination" aria-label="Pagination">
+                      <button type="button" className="bb-btn bb-btn-outline bb-btn-sm" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>
+                        {bn ? 'আগের' : 'Previous'}
+                      </button>
+                      <span>{page + 1} / {totalPages}</span>
+                      <button type="button" className="bb-btn bb-btn-outline bb-btn-sm" disabled={page + 1 >= totalPages} onClick={() => setPage((p) => p + 1)}>
+                        {bn ? 'পরের' : 'Next'}
+                      </button>
+                    </nav>
+                  )}
+                </>
+              ) : (
+                <div className="bb-empty-card">
+                  <Search size={20} />
+                  <b>{bn ? 'কোনো সেবা পাওয়া যায়নি' : 'No matching services found'}</b>
+                  <p>{bn ? 'অন্য ফিল্টার বা কীওয়ার্ড দিয়ে চেষ্টা করুন।' : 'Try adjusting your search or clearing filters.'}</p>
+                  {hasFilters && <button type="button" className="bb-btn bb-btn-outline bb-btn-sm" onClick={clearFilters}>{bn ? 'সব মুছুন' : 'Reset Filters'}</button>}
+                </div>
+              )}
+            </section>
+          </div>
+        </section>
       </main>
 
       <CustomerFooter lang={lang} siteInfo={meta?.siteInfo} />

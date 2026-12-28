@@ -9,6 +9,7 @@ import {
   Globe,
   Headphones,
   House,
+  Info,
   LayoutDashboard,
   LogOut,
   MapPin,
@@ -20,7 +21,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react'
-import { api, cachedGet, type AdminBooking, type Page, type PublicLocation } from '../../api'
+import { api, prefetchGet, type AdminBooking, type PublicLocation } from '../../api'
 import { initialsOf, type PublicAnnouncement } from './homepageData'
 import { COPY, type SiteLanguage } from './homepageI18n'
 
@@ -104,17 +105,35 @@ export default function CustomerHeader({
   }, [token])
 
   const path = location.pathname
+  const hash = location.hash
+  const activeDivision = divisionId || localStorage.getItem('bb_division_id') || ''
+  const servicesHref = `/services${activeDivision ? `?divisionId=${encodeURIComponent(activeDivision)}` : ''}`
   const notifCount = announcements.length + (activeBookings > 0 ? 1 : 0)
 
   function prefetchServices() {
-    const divisionId = localStorage.getItem('bb_division_id') || ''
-    void cachedGet<Page<unknown>>('/services/catalog', {
-      ...(divisionId ? { locationId: divisionId } : {}),
+    prefetchGet('/services/catalog', {
+      ...(activeDivision ? { locationId: activeDivision } : {}),
       availableOnly: false,
       sort: 'POPULARITY',
       page: 0,
       size: 12,
-    }, 60_000).catch(() => {})
+    }, 60_000)
+    prefetchGet('/categories', undefined, 5 * 60_000)
+  }
+
+  function prefetchProviders() {
+    prefetchGet('/providers/search', {
+      ...(activeDivision ? { locationId: activeDivision } : {}),
+      availableOnly: false,
+      verifiedOnly: true,
+      page: 0,
+      size: 12,
+    }, 60_000)
+  }
+
+  function prefetchHome() {
+    prefetchGet('/public/homepage-meta', undefined, 2 * 60_000)
+    prefetchGet('/services/catalog', { size: 8, sort: 'POPULARITY' }, 60_000)
   }
 
   function signOut() {
@@ -125,99 +144,95 @@ export default function CustomerHeader({
     navigate('/', { replace: true })
   }
 
+  function dashboardPath(role: string) {
+    return role === 'CUSTOMER' ? '/customer' : role === 'PROVIDER' ? '/provider' : '/admin'
+  }
+
   return (
     <>
-      <header className="bb-header">
-        <div className="bb-header-inner">
-          <Link className="bb-brand" to="/">
-            <span className="bb-brand-mark" aria-hidden="true">
-              <House size={18} strokeWidth={2.2} />
-            </span>
-            <span className="bb-brand-text">
-              <strong>Basha<span>Bondhu</span></strong>
-              <small>{t.brandTagline}</small>
-            </span>
-          </Link>
+      <header className="bb-header bb-header-tiered">
+        {/* Tier 1: White Utility Bar */}
+        <div className="bb-header-top">
+          <div className="bb-header-inner bb-header-top-inner">
+            <Link className="bb-brand" to="/">
+              <span className="bb-brand-mark" aria-hidden="true">
+                <House size={19} strokeWidth={2.2} />
+              </span>
+              <span className="bb-brand-text">
+                <strong>Basha<span>Bondhu</span></strong>
+                <small>{t.brandTagline}</small>
+              </span>
+            </Link>
 
-          <nav className="bb-nav" aria-label="Main navigation">
-            <Link to="/" className={path === '/' ? 'is-current' : ''}>{t.nav.home}</Link>
-            <Link to={`/services${localStorage.getItem('bb_division_id') ? `?divisionId=${encodeURIComponent(localStorage.getItem('bb_division_id') || '')}` : ''}`} className={path.startsWith('/services') ? 'is-current' : ''} onMouseEnter={prefetchServices} onFocus={prefetchServices}>{t.nav.services}</Link>
-            <Link to="/providers" className={path.startsWith('/providers') ? 'is-current' : ''}>{t.nav.professionals}</Link>
-            <a href="/#how-it-works">{t.nav.howItWorks}</a>
-            <a href="/#become-provider">{t.nav.becomeProvider}</a>
-            <a href="/#contact">{t.nav.contact}</a>
-          </nav>
-
-          <div className="bb-header-actions">
-            {divisions && onChangeDivision && (
-              <label className="bb-loc-pill" title={t.nav.chooseLocation}>
-                <MapPin size={13} />
-                <select
-                  aria-label={t.nav.chooseLocation}
-                  value={divisionId || ''}
-                  onChange={(e) => onChangeDivision(e.target.value)}
-                >
-                  <option value="">{t.nav.allLocations}</option>
-                  {divisions.map((d) => (
-                    <option key={d.id} value={d.id}>{d.name}</option>
-                  ))}
-                </select>
-                <ChevronDown size={12} className="bb-loc-chevron" />
-              </label>
-            )}
-
-            <button type="button" className="bb-lang-btn" aria-label={t.nav.langAria} onClick={onToggleLang}>
-              <Globe size={13} />
-              <span>{t.nav.langToggle}</span>
-            </button>
-
-            {user ? (
-              <>
-                <div className="bb-dropdown-wrap" ref={notifRef}>
-                  <button
-                    type="button"
-                    className="bb-icon-btn"
-                    aria-label={t.nav.notifications}
-                    onClick={() => { setNotifOpen((v) => !v); setProfileOpen(false) }}
+            <div className="bb-header-actions">
+              {divisions && onChangeDivision && (
+                <label className="bb-util-select" title={t.nav.chooseLocation}>
+                  <MapPin size={14} />
+                  <select
+                    aria-label={t.nav.chooseLocation}
+                    value={divisionId || ''}
+                    onChange={(e) => onChangeDivision(e.target.value)}
                   >
-                    <Bell size={16} />
-                    {notifCount > 0 && <span className="bb-notif-badge">{notifCount}</span>}
-                  </button>
-                  {notifOpen && (
-                    <div className="bb-popover bb-notif-popover" role="menu">
-                      <div className="bb-popover-head"><b>{t.nav.notifications}</b></div>
-                      {activeBookings > 0 && (
-                        <Link className="bb-notif-item is-highlight" to="/customer/bookings" onClick={() => setNotifOpen(false)}>
-                          <CalendarDays size={15} />
-                          <span>{t.nav.activeBookingsNote(activeBookings)}</span>
-                        </Link>
-                      )}
-                      {announcements.length > 0 ? (
-                        announcements.slice(0, 4).map((note) => (
-                          <div key={note.id} className="bb-notif-item">
-                            <Sparkles size={14} />
-                            <div>
-                              <strong>{note.title}</strong>
-                              <p>{note.body.slice(0, 90)}{note.body.length > 90 ? '…' : ''}</p>
-                            </div>
-                          </div>
-                        ))
-                      ) : activeBookings === 0 ? (
-                        <p className="bb-popover-empty">{t.nav.noNotifications}</p>
-                      ) : null}
-                    </div>
-                  )}
-                </div>
+                    <option value="">{t.nav.allLocations}</option>
+                    {divisions.map((d) => (
+                      <option key={d.id} value={d.id}>{d.name}</option>
+                    ))}
+                  </select>
+                  <ChevronDown size={13} className="bb-loc-chevron" />
+                </label>
+              )}
 
-                <div className="bb-dropdown-wrap" ref={profileRef}>
+              <button type="button" className="bb-util-lang" aria-label={t.nav.langAria} onClick={onToggleLang}>
+                <Globe size={14} />
+                <span>{lang === 'en' ? 'English' : 'বাংলা'}</span>
+                <ChevronDown size={12} />
+              </button>
+
+              <div className="bb-dropdown-wrap" ref={notifRef}>
+                <button
+                  type="button"
+                  className="bb-util-icon-btn"
+                  aria-label={t.nav.notifications}
+                  onClick={() => { setNotifOpen((v) => !v); setProfileOpen(false) }}
+                >
+                  <Bell size={18} />
+                  {notifCount > 0 && <span className="bb-notif-badge">{notifCount}</span>}
+                </button>
+                {notifOpen && (
+                  <div className="bb-popover bb-notif-popover" role="menu">
+                    <div className="bb-popover-head"><b>{t.nav.notifications}</b></div>
+                    {activeBookings > 0 && (
+                      <Link className="bb-notif-item is-highlight" to="/customer/bookings" onClick={() => setNotifOpen(false)}>
+                        <CalendarDays size={15} />
+                        <span>{t.nav.activeBookingsNote(activeBookings)}</span>
+                      </Link>
+                    )}
+                    {announcements.length > 0 ? (
+                      announcements.slice(0, 4).map((note) => (
+                        <div key={note.id} className="bb-notif-item">
+                          <Sparkles size={14} />
+                          <div>
+                            <strong>{note.title}</strong>
+                            <p>{note.body.slice(0, 90)}{note.body.length > 90 ? '…' : ''}</p>
+                          </div>
+                        </div>
+                      ))
+                    ) : activeBookings === 0 ? (
+                      <p className="bb-popover-empty">{t.nav.noNotifications}</p>
+                    ) : null}
+                  </div>
+                )}
+              </div>
+
+              {user ? (
+                <div className="bb-dropdown-wrap bb-desktop-only" ref={profileRef}>
                   <button
                     type="button"
-                    className="bb-profile-btn"
+                    className="bb-util-avatar-btn"
+                    aria-label={t.nav.myAccount}
                     onClick={() => { setProfileOpen((v) => !v); setNotifOpen(false) }}
                   >
-                    <span className="bb-avatar-sm">{initialsOf(user.fullName)}</span>
-                    <span className="bb-profile-label">{user.fullName.split(' ')[0]}</span>
-                    <ChevronDown size={13} />
+                    <span className="bb-avatar-sm bb-avatar-navy">{initialsOf(user.fullName)}</span>
                   </button>
                   {profileOpen && (
                     <div className="bb-popover bb-profile-popover" role="menu">
@@ -225,7 +240,7 @@ export default function CustomerHeader({
                         <b>{user.fullName}</b>
                         <small>{user.email}</small>
                       </div>
-                      <Link to={user.role === 'CUSTOMER' ? '/customer' : '/admin'} onClick={() => setProfileOpen(false)}>
+                      <Link to={dashboardPath(user.role)} onClick={() => setProfileOpen(false)}>
                         <LayoutDashboard size={15} /> {t.nav.overview}
                       </Link>
                       {user.role === 'CUSTOMER' && (
@@ -244,26 +259,73 @@ export default function CustomerHeader({
                     </div>
                   )}
                 </div>
-              </>
-            ) : (
-              <div className="bb-auth-pair">
-                <button type="button" className="bb-btn bb-btn-ghost bb-btn-sm" onClick={() => onOpenAuth('login')}>
-                  {t.nav.login}
+              ) : (
+                <button
+                  type="button"
+                  className="bb-util-avatar-btn bb-desktop-only"
+                  aria-label={t.nav.login}
+                  onClick={() => onOpenAuth('login')}
+                >
+                  <span className="bb-avatar-sm"><UserRound size={15} /></span>
                 </button>
-                <button type="button" className="bb-btn bb-btn-primary bb-btn-sm" onClick={() => onOpenAuth('register')}>
-                  {t.nav.register}
-                </button>
-              </div>
-            )}
+              )}
 
-            <button
-              type="button"
-              className="bb-menu-toggle"
-              aria-label={menuOpen ? t.nav.menuClose : t.nav.menuOpen}
-              onClick={() => setMenuOpen((v) => !v)}
-            >
-              {menuOpen ? <X size={19} /> : <Menu size={19} />}
-            </button>
+              <button
+                type="button"
+                className="bb-menu-toggle"
+                aria-label={menuOpen ? t.nav.menuClose : t.nav.menuOpen}
+                onClick={() => setMenuOpen((v) => !v)}
+              >
+                {menuOpen ? <X size={19} /> : <Menu size={19} />}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Tier 2: Deep Navy Primary Navigation Bar */}
+        <div className="bb-header-subbar">
+          <div className="bb-header-inner bb-header-sub-inner">
+            <nav className="bb-subnav" aria-label="Main navigation">
+              <Link to="/" className={path === '/' && !hash ? 'is-current' : ''} onMouseEnter={prefetchHome} onFocus={prefetchHome}>{t.nav.home}</Link>
+              <Link
+                to={servicesHref}
+                className={path.startsWith('/services') ? 'is-current' : ''}
+                onMouseEnter={prefetchServices}
+                onFocus={prefetchServices}
+              >
+                {t.nav.services}
+              </Link>
+              <a href="/#how-it-works" className={hash === '#how-it-works' ? 'is-current' : ''}>{t.nav.howItWorks}</a>
+              <Link
+                to="/providers"
+                className={path.startsWith('/providers') ? 'is-current' : ''}
+                onMouseEnter={prefetchProviders}
+                onFocus={prefetchProviders}
+              >
+                {t.nav.professionals}
+              </Link>
+              <a href="/#become-provider" className={hash === '#become-provider' ? 'is-current' : ''}>{t.nav.becomeProvider}</a>
+              <a href="/#why-us" className={hash === '#why-us' ? 'is-current' : ''}>{t.nav.about}</a>
+              <a href="/#contact" className={hash === '#contact' ? 'is-current' : ''}>{t.nav.contact}</a>
+            </nav>
+
+            <div className="bb-subnav-actions">
+              {user ? (
+                <Link className="bb-subnav-cta" to={dashboardPath(user.role)}>
+                  <LayoutDashboard size={14} />
+                  <span>{user.fullName.split(' ')[0]}</span>
+                </Link>
+              ) : (
+                <>
+                  <button type="button" className="bb-subnav-login" onClick={() => onOpenAuth('login')}>
+                    {t.nav.login}
+                  </button>
+                  <button type="button" className="bb-subnav-cta" onClick={() => onOpenAuth('register')}>
+                    {t.nav.register}
+                  </button>
+                </>
+              )}
+            </div>
           </div>
         </div>
       </header>
@@ -290,7 +352,7 @@ export default function CustomerHeader({
               className="bb-drawer-account"
               onClick={() => {
                 setMenuOpen(false)
-                if (user) navigate(user.role === 'CUSTOMER' ? '/customer' : '/admin')
+                if (user) navigate(dashboardPath(user.role))
                 else onOpenAuth('login')
               }}
             >
@@ -304,10 +366,11 @@ export default function CustomerHeader({
 
             <nav className="bb-drawer-nav">
               <Link to="/" onClick={() => setMenuOpen(false)}><House size={16} />{t.nav.home}</Link>
-              <Link to="/services" onClick={() => setMenuOpen(false)}><Wrench size={16} />{t.nav.services}</Link>
-              <Link to="/providers" onClick={() => setMenuOpen(false)}><UsersRound size={16} />{t.nav.professionals}</Link>
+              <Link to={servicesHref} onClick={() => setMenuOpen(false)}><Wrench size={16} />{t.nav.services}</Link>
               <a href="/#how-it-works" onClick={() => setMenuOpen(false)}><CalendarDays size={16} />{t.nav.howItWorks}</a>
+              <Link to="/providers" onClick={() => setMenuOpen(false)}><UsersRound size={16} />{t.nav.professionals}</Link>
               <a href="/#become-provider" onClick={() => setMenuOpen(false)}><Briefcase size={16} />{t.nav.becomeProvider}</a>
+              <a href="/#why-us" onClick={() => setMenuOpen(false)}><Info size={16} />{t.nav.about}</a>
               <a href="/#contact" onClick={() => setMenuOpen(false)}><Headphones size={16} />{t.nav.contact}</a>
             </nav>
 
@@ -329,7 +392,7 @@ export default function CustomerHeader({
 
             {!user ? (
               <div className="bb-drawer-auth">
-                <button type="button" className="bb-btn bb-btn-ghost" onClick={() => { setMenuOpen(false); onOpenAuth('login') }}>{t.nav.login}</button>
+                <button type="button" className="bb-btn bb-btn-outline" onClick={() => { setMenuOpen(false); onOpenAuth('login') }}>{t.nav.login}</button>
                 <button type="button" className="bb-btn bb-btn-primary" onClick={() => { setMenuOpen(false); onOpenAuth('register') }}>{t.nav.register}</button>
               </div>
             ) : (
@@ -343,10 +406,10 @@ export default function CustomerHeader({
 
       <nav className="bb-bottom-nav" aria-label="Quick navigation">
         <Link to="/" className={path === '/' ? 'is-active' : ''}><House size={18} /><span>{t.mobileNav.home}</span></Link>
-        <Link to="/services" className={path.startsWith('/services') ? 'is-active' : ''}><Search size={18} /><span>{t.mobileNav.services}</span></Link>
+        <Link to={servicesHref} className={path.startsWith('/services') ? 'is-active' : ''}><Search size={18} /><span>{t.mobileNav.services}</span></Link>
         <Link to="/providers" className={path.startsWith('/providers') ? 'is-active' : ''}><UsersRound size={18} /><span>{t.mobileNav.providers}</span></Link>
         {user ? (
-          <Link to={user.role === 'CUSTOMER' ? '/customer' : '/admin'}><UserRound size={18} /><span>{t.mobileNav.account}</span></Link>
+          <Link to={dashboardPath(user.role)}><UserRound size={18} /><span>{t.mobileNav.account}</span></Link>
         ) : (
           <button type="button" onClick={() => onOpenAuth('login')}><UserRound size={18} /><span>{t.mobileNav.account}</span></button>
         )}

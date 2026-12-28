@@ -13,8 +13,9 @@ interface CacheEntry {
 
 const getCache = new Map<string, CacheEntry>()
 const inFlightGets = new Map<string, Promise<{ data: unknown }>>()
-const MAX_CACHE_ENTRIES = 120
+const MAX_CACHE_ENTRIES = 200
 const SESSION_CACHE_PREFIX = 'bb_public_get_v1:'
+const STALE_WINDOW_MS = 10 * 60_000
 
 function buildCacheKey(url: string, params?: Record<string, unknown>): string {
   if (!params) return url
@@ -26,9 +27,40 @@ function buildCacheKey(url: string, params?: Record<string, unknown>): string {
   return sorted ? `${url}?${sorted}` : url
 }
 
+function readCacheEntry(key: string): CacheEntry | null {
+  const hit = getCache.get(key)
+  if (hit) return hit
+  try {
+    const persisted = sessionStorage.getItem(SESSION_CACHE_PREFIX + key)
+    if (!persisted) return null
+    const entry = JSON.parse(persisted) as CacheEntry
+    getCache.set(key, entry)
+    return entry
+  } catch {
+    return null
+  }
+}
+
 /**
- * In-memory GET cache with in-flight request deduplication for public read endpoints.
- * Makes back/forward and tab navigation feel instant while avoiding duplicate network calls.
+ * Synchronously returns a fresh (or recently stale) cached payload for instant
+ * Frame-0 rendering — zero skeleton flash on revisit or back/forward navigation.
+ */
+export function readCachedSync<T>(
+  url: string,
+  params?: Record<string, unknown>,
+  allowStale = true,
+): T | null {
+  const entry = readCacheEntry(buildCacheKey(url, params))
+  if (!entry) return null
+  const now = Date.now()
+  if (entry.expiresAt > now) return entry.data as T
+  if (allowStale && entry.expiresAt + STALE_WINDOW_MS > now) return entry.data as T
+  return null
+}
+
+/**
+ * In-memory + sessionStorage GET cache with in-flight request deduplication
+ * for public read endpoints. Makes navigation feel instant like Amazon/Daraz.
  */
 export async function cachedGet<T>(
   url: string,
@@ -37,22 +69,9 @@ export async function cachedGet<T>(
 ): Promise<{ data: T }> {
   const key = buildCacheKey(url, params)
   const now = Date.now()
-  const hit = getCache.get(key)
-  if (hit && hit.expiresAt > now) {
-    return { data: hit.data as T }
-  }
-  try {
-    const persisted = sessionStorage.getItem(SESSION_CACHE_PREFIX + key)
-    if (persisted) {
-      const entry = JSON.parse(persisted) as CacheEntry
-      if (entry.expiresAt > now) {
-        getCache.set(key, entry)
-        return { data: entry.data as T }
-      }
-      sessionStorage.removeItem(SESSION_CACHE_PREFIX + key)
-    }
-  } catch {
-    // Storage can be disabled or full; use the network cache path below.
+  const entry = readCacheEntry(key)
+  if (entry && entry.expiresAt > now) {
+    return { data: entry.data as T }
   }
   const existing = inFlightGets.get(key)
   if (existing) {
@@ -65,9 +84,9 @@ export async function cachedGet<T>(
         const oldestKey = getCache.keys().next().value
         if (oldestKey) getCache.delete(oldestKey)
       }
-      const entry = { data: res.data, expiresAt: Date.now() + ttlMs }
-      getCache.set(key, entry)
-      try { sessionStorage.setItem(SESSION_CACHE_PREFIX + key, JSON.stringify(entry)) } catch { /* session storage is optional */ }
+      const nextEntry = { data: res.data, expiresAt: Date.now() + ttlMs }
+      getCache.set(key, nextEntry)
+      try { sessionStorage.setItem(SESSION_CACHE_PREFIX + key, JSON.stringify(nextEntry)) } catch { /* session storage is optional */ }
       return { data: res.data }
     })
     .finally(() => {
@@ -75,6 +94,15 @@ export async function cachedGet<T>(
     })
   inFlightGets.set(key, promise as Promise<{ data: unknown }>)
   return promise
+}
+
+/** Fire-and-forget hover/intent prefetch for near-instant route transitions. */
+export function prefetchGet(
+  url: string,
+  params?: Record<string, unknown>,
+  ttlMs = 120_000,
+): void {
+  void cachedGet(url, params, ttlMs).catch(() => {})
 }
 
 export function clearPublicGetCache() {

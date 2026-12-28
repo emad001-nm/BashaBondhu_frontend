@@ -1,23 +1,25 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
+  ArrowRight,
   BadgeCheck,
   Briefcase,
-  Check,
+  CheckCircle2,
   ChevronDown,
-  ChevronRight,
   Clock3,
   FileText,
+  Layers,
   MapPin,
   ShieldCheck,
   Star,
-  X,
+  XCircle,
 } from 'lucide-react'
-import { api, type PublicLocation } from '../../api'
+import { cachedGet, readCachedSync, type PublicLocation } from '../../api'
 import CustomerAuthModal from './CustomerAuthModal'
 import CustomerHeader from './CustomerHeader'
 import CustomerFooter from './CustomerFooter'
 import {
+  cloudinaryUrl,
   formatDate,
   formatExperience,
   formatMoney,
@@ -29,6 +31,8 @@ import {
 } from './homepageData'
 import { type SiteLanguage } from './homepageI18n'
 import './service-details.css'
+
+type DetailTab = 'overview' | 'tasks' | 'faq' | 'reviews'
 
 interface ServiceDetailsData {
   id: string
@@ -61,11 +65,13 @@ interface ServiceDetailsData {
   faqs: { question: string; answer: string }[]
 }
 
-const METHOD_LABEL: Record<ServiceDetailsData['pricingMethod'], { en: string; bn: string }> = {
-  FIXED_PRICE: { en: 'FIXED_PRICE · Fixed rate', bn: 'নির্ধারিত মূল্য' },
-  STARTING_FROM: { en: 'STARTING_FROM · Estimate', bn: 'শুরুর মূল্য' },
-  QUOTATION_REQUIRED: { en: 'QUOTATION_REQUIRED · Quote', bn: 'কোটেশন প্রয়োজন' },
-  INSPECTION_REQUIRED: { en: 'INSPECTION_REQUIRED · Inspection', bn: 'আগে পরিদর্শন' },
+function formatDuration(minutes: number | null, bn: boolean) {
+  if (!minutes) return null
+  if (minutes < 60) return bn ? `${minutes} মিনিট` : `${minutes} min`
+  const hrs = minutes / 60
+  if (Number.isInteger(hrs)) return bn ? `${hrs} ঘণ্টা` : `${hrs} ${hrs === 1 ? 'hr' : 'hrs'}`
+  const whole = Math.floor(hrs)
+  return bn ? `${whole}–${whole + 1} ঘণ্টা` : `${whole}–${whole + 1} hrs`
 }
 
 export default function ServiceDetailsPage() {
@@ -80,19 +86,24 @@ export default function ServiceDetailsPage() {
   }, [lang])
   const bn = lang === 'bn'
 
+  const [tab, setTab] = useState<DetailTab>('overview')
   const [locationId, setLocationId] = useState(() => params.get('locationId') || localStorage.getItem('bb_division_id') || '')
-  const [divisions, setDivisions] = useState<PublicLocation[]>([])
-  const [meta, setMeta] = useState<HomepageMeta | null>(null)
-  const [data, setData] = useState<ServiceDetailsData | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [divisions, setDivisions] = useState<PublicLocation[]>(() => readCachedSync<PublicLocation[]>('/locations', { level: 'DIVISION' }) || [])
+  const [meta, setMeta] = useState<HomepageMeta | null>(() => readCachedSync<HomepageMeta>('/public/homepage-meta'))
+  const [data, setData] = useState<ServiceDetailsData | null>(() =>
+    id ? readCachedSync<ServiceDetailsData>(`/services/${id}/details`, locationId ? { locationId } : undefined) : null,
+  )
+  const [loading, setLoading] = useState(
+    () => !(id && readCachedSync<ServiceDetailsData>(`/services/${id}/details`, locationId ? { locationId } : undefined)),
+  )
   const [error, setError] = useState('')
   const [authMode, setAuthMode] = useState<'login' | 'register' | null>(null)
 
   useEffect(() => {
     let live = true
     Promise.allSettled([
-      api.get<PublicLocation[]>('/locations', { params: { level: 'DIVISION' } }),
-      api.get<HomepageMeta>('/public/homepage-meta'),
+      cachedGet<PublicLocation[]>('/locations', { level: 'DIVISION' }, 10 * 60_000),
+      cachedGet<HomepageMeta>('/public/homepage-meta', undefined, 2 * 60_000),
     ]).then(([divRes, metaRes]) => {
       if (!live) return
       if (divRes.status === 'fulfilled') setDivisions(divRes.value.data)
@@ -104,16 +115,20 @@ export default function ServiceDetailsPage() {
   useEffect(() => {
     if (!id) return
     let live = true
-    setLoading(true)
+    const cached = readCachedSync<ServiceDetailsData>(`/services/${id}/details`, locationId ? { locationId } : undefined)
+    if (cached) {
+      setData(cached)
+      setLoading(false)
+    } else {
+      setLoading(true)
+    }
     setError('')
-    api.get<ServiceDetailsData>(`/services/${id}/details`, {
-      params: locationId ? { locationId } : undefined,
-    })
+    cachedGet<ServiceDetailsData>(`/services/${id}/details`, locationId ? { locationId } : undefined, 2 * 60_000)
       .then(({ data: payload }) => {
         if (live) setData(payload)
       })
       .catch(() => {
-        if (live) {
+        if (live && !cached) {
           setData(null)
           setError(bn ? 'সেবার তথ্য পাওয়া যায়নি।' : 'This service could not be found or is inactive.')
         }
@@ -141,6 +156,18 @@ export default function ServiceDetailsPage() {
 
   const Icon = data ? resolveCategoryIcon(data.categorySlug, data.iconKey) : null
   const tone = data ? resolveCategoryTone(data.categorySlug, data.iconKey) : null
+  const durationLabel = data ? formatDuration(data.estimatedMinutes, bn) : null
+  const priceLabel = !data
+    ? ''
+    : data.startingPrice == null
+      ? (bn ? 'কোটেশন প্রয়োজন' : 'Quote on request')
+      : data.pricingMethod === 'FIXED_PRICE'
+        ? `৳${formatMoney(data.startingPrice, lang)}`
+        : `৳${formatMoney(data.startingPrice, lang)}+`
+
+  const locationSummary = data?.availableLocations.length
+    ? data.availableLocations.slice(0, 3).map((l) => l.name).join(', ')
+    : (divisions.find((d) => d.id === locationId)?.name || (bn ? 'এলাকা বেছে নিন' : 'Select area'))
 
   return (
     <div className={`bb-site${bn ? ' is-bn' : ''}`}>
@@ -165,253 +192,57 @@ export default function ServiceDetailsPage() {
             </Link>
           </div>
         ) : (
-          <>
-            <nav className="sd-breadcrumb" aria-label="Breadcrumb">
-              <Link to="/">{bn ? 'হোম' : 'Home'}</Link>
-              <ChevronRight size={13} />
-              <Link to="/services">{bn ? 'সব সেবা' : 'Services'}</Link>
-              <ChevronRight size={13} />
-              <Link to={`/services?category=${encodeURIComponent(data.parentCategorySlug)}`}>{data.parentCategoryName}</Link>
-              {data.categorySlug !== data.parentCategorySlug && (
-                <>
-                  <ChevronRight size={13} />
-                  <Link to={`/services?category=${encodeURIComponent(data.parentCategorySlug)}&subcategory=${encodeURIComponent(data.categorySlug)}`}>
-                    {data.categoryName}
-                  </Link>
-                </>
-              )}
-              <ChevronRight size={13} />
-              <b>{data.name}</b>
-            </nav>
-
-            <div className="sd-layout">
-              <div>
-                <div className="sd-hero-media">
-                  {data.imageUrl?.startsWith('https://') ? (
-                    <img src={data.imageUrl} alt={data.name} />
-                  ) : Icon && tone ? (
+          <div className="sd-shell">
+            {/* Top Split Hero Card */}
+            <header className="sd-hero-card">
+              <div className="sd-hero-media">
+                {data.imageUrl?.startsWith('https://') ? (
+                  <img src={cloudinaryUrl(data.imageUrl, { width: 720, height: 480, crop: 'fill' })} alt={data.name} />
+                ) : Icon && tone ? (
+                  <div className="sd-hero-fallback">
                     <span className="sd-hero-icon" style={{ background: tone.bg, color: tone.fg }}>
-                      <Icon size={40} strokeWidth={1.7} />
+                      <Icon size={38} strokeWidth={1.7} />
                     </span>
-                  ) : null}
-                </div>
-
-                <div className="sd-title-block">
-                  <h1>{data.name}</h1>
-                  <div className="sd-title-meta">
-                    <span>
-                      <Star size={15} className={data.averageRating != null ? 'bb-star-icon' : ''} />
-                      {data.averageRating != null
-                        ? `${data.averageRating.toFixed(1)} (${data.reviewCount} ${bn ? 'রিভিউ' : 'reviews'})`
-                        : (bn ? 'নতুন সেবা' : 'No reviews yet')}
-                    </span>
-                    {data.estimatedMinutes && (
-                      <span><Clock3 size={15} /> ~{data.estimatedMinutes} {bn ? 'মিনিট' : 'minutes'}</span>
-                    )}
-                    <span><Briefcase size={15} /> {data.bookingCount} {bn ? 'বুকিং' : data.bookingCount === 1 ? 'booking' : 'bookings'}</span>
+                    <small>{data.categoryName}</small>
                   </div>
-                  <p className="sd-desc">{data.description}</p>
-                </div>
-
-                {(data.includedTasks.length > 0 || data.excludedTasks.length > 0) && (
-                  <section className="sd-block">
-                    <h2>{bn ? 'কাজের বিবরণ' : 'What is included'}</h2>
-                    <div className="sd-tasks-grid">
-                      {data.includedTasks.length > 0 && (
-                        <div className="sd-task-col is-yes">
-                          <h3>{bn ? 'অন্তর্ভুক্ত' : 'Included'}</h3>
-                          <ul>
-                            {data.includedTasks.map((task, i) => (
-                              <li key={i}><Check size={15} /><span>{task}</span></li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-                      {data.excludedTasks.length > 0 && (
-                        <div className="sd-task-col is-no">
-                          <h3>{bn ? 'অন্তর্ভুক্ত নয়' : 'Not included'}</h3>
-                          <ul>
-                            {data.excludedTasks.map((task, i) => (
-                              <li key={i}><X size={15} /><span>{task}</span></li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-                    </div>
-                  </section>
-                )}
-
-                {data.requirements.length > 0 && (
-                  <section className="sd-block">
-                    <h2>{bn ? 'কাজের আগে গ্রাহকের প্রস্তুতি' : 'Required customer preparation'}</h2>
-                    <ul className="sd-req-list">
-                      {data.requirements.map((req, i) => (
-                        <li key={i}><FileText size={15} style={{ color: 'var(--bb-teal)', marginTop: 2, flexShrink: 0 }} /><span>{req}</span></li>
-                      ))}
-                    </ul>
-                  </section>
-                )}
-
-                {data.warrantyEligible && (
-                  <section className="sd-block">
-                    <h2>{bn ? 'ওয়ারেন্টি তথ্য' : 'Warranty information'}</h2>
-                    <div className="sd-warranty-box">
-                      <ShieldCheck size={20} style={{ flexShrink: 0, marginTop: 2 }} />
-                      <div>
-                        <b>{data.warrantyDurationDays ? `${data.warrantyDurationDays}-${bn ? 'দিনের ওয়ারেন্টি' : 'day service warranty'}` : (bn ? 'ওয়ারেন্টি প্রযোজ্য' : 'Warranty covered')}</b>
-                        <p>{data.warrantyTerms || (bn ? 'বুকিং সম্পন্ন হওয়ার পর নির্ধারিত সময়সীমার মধ্যে ওয়ারেন্টি দাবি করা যাবে।' : 'Claims can be submitted from completed bookings within the active policy period.')}</p>
-                      </div>
-                    </div>
-                  </section>
-                )}
-
-                <section className="sd-block">
-                  <h2>{bn ? 'উপলব্ধ এলাকাসমূহ' : 'Available locations'}</h2>
-                  {data.availableLocations.length > 0 ? (
-                    <div className="sd-loc-pills">
-                      {data.availableLocations.map((loc) => (
-                        <button
-                          key={loc.id}
-                          type="button"
-                          className={`sd-loc-pill${locationId === loc.id ? ' is-selected' : ''}`}
-                          onClick={() => changeLocation(loc.id)}
-                        >
-                          <MapPin size={13} />
-                          {loc.name}
-                        </button>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="bb-muted-note">{bn ? 'সক্রিয় সেবার এলাকা কনফিগার করা হচ্ছে।' : 'Active coverage areas are being configured in Service Areas.'}</p>
-                  )}
-                </section>
-
-                <section className="sd-block">
-                  <h2>{bn ? 'উপলব্ধ প্রোভাইডার' : 'Available providers'}</h2>
-                  {data.availableProviders.length > 0 ? (
-                    <div className="sd-pro-list">
-                      {data.availableProviders.map((pro) => (
-                        <article key={pro.id} className="sd-pro-card">
-                          <div className="sd-pro-top">
-                            <span className="bb-pro-avatar">
-                              {pro.photoUrl ? <img src={pro.photoUrl} alt={pro.displayName} /> : initialsOf(pro.displayName)}
-                            </span>
-                            <div>
-                              <div className="bb-pro-name-row">
-                                <b>{pro.displayName}</b>
-                                {pro.verified && <span className="bb-verified-chip"><BadgeCheck size={11} /> Verified</span>}
-                              </div>
-                              <small>
-                                {formatExperience(pro.experienceMonths, lang, pro.yearsOfExperience)} · {pro.completedJobs} {bn ? 'কাজ' : 'jobs'}
-                                {pro.averageRating != null ? ` · ★ ${pro.averageRating.toFixed(1)}` : ''}
-                              </small>
-                            </div>
-                          </div>
-                          <Link className="bb-btn bb-btn-outline bb-btn-sm" to={`/providers/${pro.id}`}>
-                            {bn ? 'প্রোফাইল দেখুন' : 'View Profile'}
-                          </Link>
-                        </article>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="bb-muted-note">
-                      {bn ? 'এই মুহূর্তে কোনো সক্রিয় প্রোভাইডার তালিকাভুক্ত নেই।' : 'No verified providers are currently listed as available for this service.'}
-                    </p>
-                  )}
-                </section>
-
-                <section className="sd-block">
-                  <h2>{bn ? 'গ্রাহকের রিভিউ' : 'Customer reviews'}</h2>
-                  {data.reviews.length > 0 ? (
-                    <div className="sd-review-list">
-                      {data.reviews.map((rev) => (
-                        <article key={rev.id} className="sd-review-item">
-                          <div className="sd-review-head">
-                            <b>{rev.reviewerName}</b>
-                            <span className="bb-stars"><Star size={12} fill="currentColor" /> {rev.rating}.0</span>
-                          </div>
-                          <p>{rev.body}</p>
-                          <small style={{ color: 'var(--bb-muted)' }}>{formatDate(rev.createdAt, lang)}</small>
-                        </article>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="bb-muted-note">{bn ? 'এই সেবায় এখনো কোনো রিভিউ প্রকাশিত হয়নি।' : 'No customer reviews published yet for this service.'}</p>
-                  )}
-                </section>
-
-                <section className="sd-block">
-                  <h2>{bn ? 'সাধারণ প্রশ্নোত্তর' : 'Frequently asked questions'}</h2>
-                  <div className="sd-faq-list">
-                    {data.faqs.map((item, i) => (
-                      <details key={item.question} open={i === 0}>
-                        <summary>
-                          <span>{item.question}</span>
-                          <ChevronDown size={15} />
-                        </summary>
-                        <p>{item.answer}</p>
-                      </details>
-                    ))}
-                  </div>
-                </section>
+                ) : null}
               </div>
 
-              {/* Sticky Booking / Quotation Panel */}
-              <aside className="sd-aside" aria-label="Booking summary">
-                <div className="sd-price-box">
-                  <span className="sd-method-badge">{METHOD_LABEL[data.pricingMethod][lang]}</span>
-                  <strong>
-                    {data.startingPrice == null
-                      ? (bn ? 'কোটেশন প্রয়োজন' : 'Quote on request')
-                      : data.pricingMethod === 'FIXED_PRICE'
-                        ? `৳${formatMoney(data.startingPrice, lang)}`
-                        : `${bn ? '৳' + formatMoney(data.startingPrice, lang) + ' থেকে' : 'From ৳' + formatMoney(data.startingPrice, lang)}`}
-                  </strong>
-                </div>
-
-                <div className="sd-aside-specs">
-                  <div>
-                    <span>{bn ? 'ক্যাটাগরি' : 'Category'}</span>
-                    <b>{data.categoryName}</b>
-                  </div>
-                  {data.estimatedMinutes && (
-                    <div>
-                      <span>{bn ? 'সম্ভাব্য সময়' : 'Duration'}</span>
-                      <b>~{data.estimatedMinutes} min</b>
-                    </div>
+              <div className="sd-hero-info">
+                <div className="sd-title-row">
+                  <h1>{data.name}</h1>
+                  {data.coverageStatus === 'ACTIVE' && (
+                    <BadgeCheck size={21} className="sd-verified-mark" aria-label="Verified active service" />
                   )}
-                  <div>
-                    <span>{bn ? 'ওয়ারেন্টি' : 'Warranty'}</span>
-                    <b>{data.warrantyEligible ? (data.warrantyDurationDays ? `${data.warrantyDurationDays} days` : 'Included') : 'None'}</b>
-                  </div>
+                </div>
+                <p className="sd-hero-subtitle">{data.description}</p>
+
+                <div className="sd-hero-rating">
+                  <Star size={16} className={data.averageRating != null ? 'bb-star-icon' : ''} />
+                  {data.averageRating != null ? (
+                    <>
+                      <b>{data.averageRating.toFixed(1)}</b>
+                      <span>({data.reviewCount} {bn ? 'রিভিউ' : data.reviewCount === 1 ? 'review' : 'reviews'})</span>
+                    </>
+                  ) : (
+                    <span>{bn ? 'নতুন সেবা' : 'New service'}</span>
+                  )}
                 </div>
 
-                <label className="sd-aside-loc">
-                  <span>{bn ? 'সেবার এলাকা নির্বাচন করুন' : 'Select service area'}</span>
-                  <select value={locationId} onChange={(e) => changeLocation(e.target.value)}>
-                    <option value="">{bn ? 'বিভাগ বেছে নিন' : 'Choose division'}</option>
-                    {divisions.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-                  </select>
-                </label>
+                <div className="sd-hero-price-row">
+                  <strong>{priceLabel}</strong>
+                  {durationLabel && (
+                    <>
+                      <span className="sd-pipe" aria-hidden="true" />
+                      <span className="sd-hero-duration"><Clock3 size={15} /> {durationLabel}</span>
+                    </>
+                  )}
+                </div>
 
-                {!locationId ? (
-                  <p className="sd-coverage-note">
-                    {bn ? 'বুক বা কোটেশন অনুরোধ করতে একটি সক্রিয় এলাকা বেছে নিন।' : 'Select an active location to enable booking or quotation requests.'}
-                  </p>
-                ) : data.bookable ? (
-                  <p className="sd-coverage-note is-ok">
-                    {bn ? 'এই এলাকায় সেবাটি বুকযোগ্য।' : 'This service is active and bookable in your selected area.'}
-                  </p>
-                ) : (
-                  <p className="sd-coverage-note">
-                    {bn ? 'নির্বাচিত এলাকায় সেবাটি এখনো চালু নয়।' : `Coverage status: ${data.coverageStatus.replaceAll('_', ' ').toLowerCase()}. Booking is paused here.`}
-                  </p>
-                )}
-
-                <div className="sd-aside-actions">
+                <div className="sd-hero-actions">
                   <button
                     type="button"
-                    className="bb-btn bb-btn-primary"
+                    className="sd-btn-book"
                     disabled={!data.bookable}
                     onClick={() => handleAction('book')}
                   >
@@ -419,16 +250,316 @@ export default function ServiceDetailsPage() {
                   </button>
                   <button
                     type="button"
-                    className="bb-btn bb-btn-outline"
+                    className="sd-btn-quote"
                     disabled={!data.bookable}
                     onClick={() => handleAction('quote')}
                   >
                     {bn ? 'কোটেশন চান' : 'Request Quotation'}
                   </button>
                 </div>
-              </aside>
+
+                <div className="sd-hero-area-row">
+                  <label className="sd-area-select">
+                    <MapPin size={14} />
+                    <select value={locationId} onChange={(e) => changeLocation(e.target.value)} aria-label="Select service area">
+                      <option value="">{bn ? 'এলাকা বেছে নিন' : 'Choose division'}</option>
+                      {divisions.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                    </select>
+                    <ChevronDown size={13} />
+                  </label>
+                  <span className={`sd-area-status${data.bookable ? ' is-ok' : ''}`}>
+                    {!locationId
+                      ? (bn ? 'বুকিংয়ের জন্য এলাকা বেছে নিন' : 'Pick a location to book')
+                      : data.bookable
+                        ? (bn ? 'এই এলাকায় চালু আছে' : 'Available in selected area')
+                        : (bn ? 'এই এলাকায় চালু নয়' : 'Unavailable in selected area')}
+                  </span>
+                </div>
+              </div>
+            </header>
+
+            {/* Tab Bar */}
+            <nav className="sd-tabs" role="tablist" aria-label="Service details tabs">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'overview'}
+                className={tab === 'overview' ? 'is-active' : ''}
+                onClick={() => setTab('overview')}
+              >
+                {bn ? 'ওভারভিউ' : 'Overview'}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'tasks'}
+                className={tab === 'tasks' ? 'is-active' : ''}
+                onClick={() => setTab('tasks')}
+              >
+                {bn ? 'অন্তর্ভুক্ত কাজ' : 'Included Tasks'}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'faq'}
+                className={tab === 'faq' ? 'is-active' : ''}
+                onClick={() => setTab('faq')}
+              >
+                {bn ? 'প্রশ্নোত্তর' : 'FAQ'}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'reviews'}
+                className={tab === 'reviews' ? 'is-active' : ''}
+                onClick={() => setTab('reviews')}
+              >
+                {bn ? 'রিভিউ' : 'Reviews'}
+                {data.reviewCount > 0 && <small>{data.reviewCount}</small>}
+              </button>
+            </nav>
+
+            {/* Tab Content */}
+            <div className="sd-tab-body">
+              {tab === 'overview' && (
+                <>
+                  <section className="sd-overview-section">
+                    <h2>{bn ? 'সেবার বিবরণ' : 'Service Description'}</h2>
+                    <p className="sd-desc">{data.description}</p>
+                  </section>
+
+                  <div className="sd-overview-split">
+                    <section>
+                      <h2>{bn ? 'অন্তর্ভুক্ত কাজ' : 'Included Tasks'}</h2>
+                      {data.includedTasks.length > 0 ? (
+                        <ul className="sd-check-list">
+                          {data.includedTasks.map((task, i) => (
+                            <li key={i}>
+                              <CheckCircle2 size={17} />
+                              <span>{task}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="bb-muted-note">
+                          {bn ? 'বুকিং নিশ্চিতের আগে কাজের সম্পূর্ণ তালিকা শেয়ার করা হবে।' : 'Full task scope is confirmed with your selected provider before work begins.'}
+                        </p>
+                      )}
+                    </section>
+
+                    <aside className="sd-info-panel">
+                      <h2>{bn ? 'সেবার তথ্য' : 'Service Info'}</h2>
+                      <ul className="sd-info-list">
+                        <li>
+                          <Layers size={16} />
+                          <span>
+                            {bn ? 'ক্যাটাগরি: ' : 'Category: '}
+                            <b>{data.categoryName}</b>
+                          </span>
+                        </li>
+                        <li>
+                          <MapPin size={16} />
+                          <span>
+                            {bn ? 'এলাকা: ' : 'Locations: '}
+                            <b>{locationSummary}</b>
+                          </span>
+                        </li>
+                        <li>
+                          <ShieldCheck size={16} />
+                          <span>
+                            {bn ? 'ওয়ারেন্টি: ' : 'Warranty: '}
+                            <b>
+                              {data.warrantyEligible
+                                ? (data.warrantyDurationDays ? `${data.warrantyDurationDays} ${bn ? 'দিন' : 'Days'}` : (bn ? 'প্রযোজ্য' : 'Included'))
+                                : (bn ? 'প্রযোজ্য নয়' : 'Not specified')}
+                            </b>
+                          </span>
+                        </li>
+                        <li>
+                          <Briefcase size={16} />
+                          <span>
+                            {bn ? 'মোট বুকিং: ' : 'Bookings: '}
+                            <b>{data.bookingCount}</b>
+                          </span>
+                        </li>
+                      </ul>
+                    </aside>
+                  </div>
+
+                  {/* Customer Reviews Preview */}
+                  <section className="sd-reviews-preview">
+                    <div className="sd-reviews-head">
+                      <div>
+                        <h2>{bn ? 'গ্রাহকের রিভিউ' : 'Customer Reviews'}</h2>
+                        <div className="sd-reviews-score">
+                          {data.averageRating != null ? (
+                            <>
+                              <strong>{data.averageRating.toFixed(1)}</strong>
+                              <span className="sd-stars-row">
+                                {Array.from({ length: 5 }, (_, i) => (
+                                  <Star key={i} size={15} fill={i < Math.round(data.averageRating!) ? 'currentColor' : 'none'} />
+                                ))}
+                              </span>
+                              <small>({data.reviewCount} {bn ? 'রিভিউ' : 'reviews'})</small>
+                            </>
+                          ) : (
+                            <small>{bn ? 'এখনো রিভিউ নেই' : 'No published reviews yet'}</small>
+                          )}
+                        </div>
+                      </div>
+                      <button type="button" className="sd-view-all-btn" onClick={() => setTab('reviews')}>
+                        {bn ? 'সব রিভিউ দেখুন' : 'View All Reviews'} <ArrowRight size={14} />
+                      </button>
+                    </div>
+
+                    {data.reviews.length > 0 && (
+                      <div className="sd-review-list">
+                        {data.reviews.slice(0, 2).map((rev) => (
+                          <article key={rev.id} className="sd-review-card">
+                            <span className="sd-rev-avatar">{initialsOf(rev.reviewerName)}</span>
+                            <div className="sd-rev-content">
+                              <div className="sd-rev-top">
+                                <b>{rev.reviewerName}</b>
+                                <small>{formatDate(rev.createdAt, lang)}</small>
+                              </div>
+                              <div className="sd-stars-row">
+                                {Array.from({ length: 5 }, (_, i) => (
+                                  <Star key={i} size={13} fill={i < rev.rating ? 'currentColor' : 'none'} />
+                                ))}
+                              </div>
+                              <p>{rev.body}</p>
+                            </div>
+                          </article>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                </>
+              )}
+
+              {tab === 'tasks' && (
+                <div className="sd-tasks-pane">
+                  <div className="sd-tasks-grid">
+                    <div className="sd-task-box is-yes">
+                      <h3>{bn ? 'অন্তর্ভুক্ত' : 'Included Tasks'}</h3>
+                      {data.includedTasks.length > 0 ? (
+                        <ul className="sd-check-list">
+                          {data.includedTasks.map((task, i) => (
+                            <li key={i}><CheckCircle2 size={16} /><span>{task}</span></li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="bb-muted-note">{bn ? 'কাজের বিস্তারিত বুকিংয়ে নিশ্চিত করা হবে।' : 'Task checklist will be confirmed during booking.'}</p>
+                      )}
+                    </div>
+
+                    <div className="sd-task-box is-no">
+                      <h3>{bn ? 'অন্তর্ভুক্ত নয়' : 'Not Included'}</h3>
+                      {data.excludedTasks.length > 0 ? (
+                        <ul className="sd-check-list is-no">
+                          {data.excludedTasks.map((task, i) => (
+                            <li key={i}><XCircle size={16} /><span>{task}</span></li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="bb-muted-note">{bn ? 'কোনো অতিরিক্ত বাদ দেওয়া আইটেম তালিকাভুক্ত নেই।' : 'No exclusions listed separately. Extra parts require your approval.'}</p>
+                      )}
+                    </div>
+                  </div>
+
+                  {data.requirements.length > 0 && (
+                    <section className="sd-sub-block">
+                      <h3>{bn ? 'কাজের আগে গ্রাহকের প্রস্তুতি' : 'Customer Preparation'}</h3>
+                      <ul className="sd-req-list">
+                        {data.requirements.map((req, i) => (
+                          <li key={i}><FileText size={15} /><span>{req}</span></li>
+                        ))}
+                      </ul>
+                    </section>
+                  )}
+
+                  {data.warrantyEligible && (
+                    <div className="sd-warranty-box">
+                      <ShieldCheck size={20} />
+                      <div>
+                        <b>{data.warrantyDurationDays ? `${data.warrantyDurationDays}-${bn ? 'দিনের ওয়ারেন্টি' : 'day service warranty'}` : (bn ? 'ওয়ারেন্টি প্রযোজ্য' : 'Warranty covered')}</b>
+                        <p>{data.warrantyTerms || (bn ? 'সম্পন্ন বুকিং থেকে নির্ধারিত মেয়াদের মধ্যে দাবি জানানো যাবে।' : 'Claims can be submitted from completed bookings within the active policy window.')}</p>
+                      </div>
+                    </div>
+                  )}
+
+                  {data.availableProviders.length > 0 && (
+                    <section className="sd-sub-block">
+                      <h3>{bn ? 'উপলব্ধ প্রোভাইডার' : 'Available Providers'}</h3>
+                      <div className="sd-pro-list">
+                        {data.availableProviders.map((pro) => (
+                          <article key={pro.id} className="sd-pro-card">
+                            <span className="bb-pro-avatar">
+                              {pro.photoUrl ? <img src={cloudinaryUrl(pro.photoUrl, { width: 120, height: 120, crop: 'fill', gravity: 'face' })} alt={pro.displayName} /> : initialsOf(pro.displayName)}
+                            </span>
+                            <div>
+                              <div className="bb-pro-name-row">
+                                <b>{pro.displayName}</b>
+                                {pro.verified && <span className="bb-verified-chip"><BadgeCheck size={11} /> Verified</span>}
+                              </div>
+                              <small>{formatExperience(pro.experienceMonths, lang, pro.yearsOfExperience)} · {pro.completedJobs} {bn ? 'কাজ' : 'jobs'}</small>
+                            </div>
+                            <Link className="bb-btn bb-btn-outline bb-btn-sm" to={`/providers/${pro.id}`}>
+                              {bn ? 'প্রোফাইল' : 'View'}
+                            </Link>
+                          </article>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+                </div>
+              )}
+
+              {tab === 'faq' && (
+                <div className="sd-faq-list">
+                  {data.faqs.length > 0 ? data.faqs.map((item, i) => (
+                    <details key={item.question} open={i === 0}>
+                      <summary>
+                        <span>{item.question}</span>
+                        <ChevronDown size={15} />
+                      </summary>
+                      <p>{item.answer}</p>
+                    </details>
+                  )) : (
+                    <p className="bb-muted-note">{bn ? 'এই সেবার জন্য এখনো কোনো প্রশ্নোত্তর যোগ করা হয়নি।' : 'No FAQs published yet for this service.'}</p>
+                  )}
+                </div>
+              )}
+
+              {tab === 'reviews' && (
+                <div className="sd-review-list">
+                  {data.reviews.length > 0 ? data.reviews.map((rev) => (
+                    <article key={rev.id} className="sd-review-card">
+                      <span className="sd-rev-avatar">{initialsOf(rev.reviewerName)}</span>
+                      <div className="sd-rev-content">
+                        <div className="sd-rev-top">
+                          <b>{rev.reviewerName}</b>
+                          <small>{formatDate(rev.createdAt, lang)}</small>
+                        </div>
+                        <div className="sd-stars-row">
+                          {Array.from({ length: 5 }, (_, i) => (
+                            <Star key={i} size={13} fill={i < rev.rating ? 'currentColor' : 'none'} />
+                          ))}
+                        </div>
+                        <p>{rev.body}</p>
+                      </div>
+                    </article>
+                  )) : (
+                    <div className="bb-empty-card">
+                      <Star size={20} />
+                      <b>{bn ? 'এখনো কোনো রিভিউ নেই' : 'No customer reviews yet'}</b>
+                      <p>{bn ? 'কাজ সম্পন্ন হওয়ার পর গ্রাহকদের রিভিউ এখানে দেখা যাবে।' : 'Verified reviews appear here once bookings are completed.'}</p>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
-          </>
+          </div>
         )}
       </main>
 

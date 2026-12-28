@@ -30,7 +30,7 @@ export default function ServiceManagementPage() {
     setLoading(true)
     setError('')
     try {
-      const params = { q: query || undefined, active: active === '' ? undefined : active === 'true', page, size: 10 }
+      const params = { q: query || undefined, active: active === '' ? undefined : active === 'true', page, size: 20 }
       const { data } = await api.get<Page<ManagedService>>('/admin/services', { params })
       setPageData(data)
     } catch (failure) {
