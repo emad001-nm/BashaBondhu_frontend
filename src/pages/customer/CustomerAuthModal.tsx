@@ -85,7 +85,7 @@ export default function CustomerAuthModal({ initialMode = 'login', onClose }: { 
     finally { setBusy(false) }
   }
 
-  return <div className="customer-auth-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}>
+  return <div className="customer-auth-backdrop" role="presentation" aria-busy={busy} onMouseDown={event => { if (!busy && event.target === event.currentTarget) onClose() }}>
     <section className="customer-auth-modal" role="dialog" aria-modal="true" aria-labelledby="customer-auth-title">
       <header className="customer-auth-tabs">
           {mode === 'login' || mode === 'register' ? <>
@@ -112,6 +112,7 @@ export default function CustomerAuthModal({ initialMode = 'login', onClose }: { 
       </div>
       <footer className="customer-auth-footer"><ShieldCheck size={14}/>Your account access follows your assigned role.</footer>
     </section>
+    {busy && (mode === 'login' || mode === 'register') && <div className="auth-transition" role="status" aria-live="polite"><div className="auth-transition-card"><span className="auth-transition-mark">B</span><span className="spinner"/><div><b>{mode === 'login' ? 'Signing you in' : 'Creating your account'}</b><small>Loading your dashboard…</small></div><div className="auth-transition-progress"><i/></div></div></div>}
   </div>
 }
 

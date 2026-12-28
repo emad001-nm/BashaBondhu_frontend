@@ -92,7 +92,8 @@ export default function UnifiedLoginPage() {
     }
   }
 
-  return <main className="login-page unified-login-page">
+  return <>
+  <main className="login-page unified-login-page" aria-busy={busy || checkingSession}>
     <section className="login-panel unified-login-panel">
       <a className="brand brand-login" href="/login"><span className="brand-mark">B</span><span>Basha<span>Bondhu</span></span></a>
       <div className="login-copy"><span className="eyebrow">BASHABONDHU ACCOUNT</span><h1>{mode === 'login' ? 'Welcome back.' : mode === 'register' ? 'Create your account.' : mode === 'reset' ? 'Enter your recovery code.' : 'Reset your password.'}</h1><p>{mode === 'forgot' ? 'Enter the email address linked to your account to receive a recovery code.' : mode === 'reset' ? 'Enter the six-digit code and choose a new password.' : mode === 'register' ? 'Create an account to find and book home services.' : 'Sign in to continue to your BashaBondhu account.'}</p></div>
@@ -114,6 +115,8 @@ export default function UnifiedLoginPage() {
     </section>
     <aside className="login-aside unified-login-aside"><div className="aside-art"><div className="art-circle circle-one"/><div className="art-circle circle-two"/><div className="art-card"><span className="art-dot"/><div><b>One secure sign-in</b><small>Workspace access follows your role</small></div><ArrowUpRight size={19}/></div><div className="art-stat"><BadgeCheck size={19}/><span><b>Access by role</b><small>Customer · Provider · Team · Admin</small></span></div></div><div className="aside-text"><span>BASHABONDHU WORKSPACE</span><h2>Everything starts with the right account.</h2><p>Use your assigned account to continue to your BashaBondhu workspace.</p></div></aside>
   </main>
+  {(busy && (mode === 'login' || mode === 'register')) || checkingSession ? <div className="auth-transition" role="status" aria-live="polite"><div className="auth-transition-card"><span className="auth-transition-mark">B</span><span className="spinner"/><div><b>{checkingSession ? 'Checking your account' : 'Signing you in'}</b><small>{checkingSession ? 'Getting your workspace ready…' : 'Loading your dashboard…'}</small></div><div className="auth-transition-progress"><i/></div></div></div> : null}
+  </>
 }
 
 export function RoleWorkspace({ role }: { role: Exclude<Role, 'CUSTOMER' | 'ADMIN'> }) {
@@ -136,7 +139,7 @@ export function RoleWorkspace({ role }: { role: Exclude<Role, 'CUSTOMER' | 'ADMI
       }
     }).finally(() => setChecking(false))
   }, [navigate])
-  if (checking) return <main className="screen-loading"><span className="spinner"/>Loading your workspace…</main>
+  if (checking) return <main className="screen-loading" role="status" aria-live="polite"><section className="workspace-loading-card"><span className="workspace-loading-brand">B</span><div className="workspace-loading-copy"><b>Getting your workspace ready</b><span>Loading your dashboard…</span></div><div className="workspace-loading-skeleton"><i/><i/><i/></div><span className="spinner"/></section></main>
   if (!user) return <Navigate to="/login" replace/>
   if (user.role !== role) return <Navigate to={roleDestination(user.role)} replace/>
   const signOut=()=>{sessionStorage.removeItem('bb_access_token');navigate('/login',{replace:true})}

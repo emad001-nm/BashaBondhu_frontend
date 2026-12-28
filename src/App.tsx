@@ -1,5 +1,8 @@
 import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import AdminLoadingScreen from './pages/admin/AdminLoadingScreen'
+import CustomerHomeLoading from './pages/customer/CustomerHomeLoading'
+import './pages/customer/customer-home-loading.css'
 
 const AdminWorkspace = lazy(() => import('./workspaces/admin').then(module => ({ default: module.AdminWorkspace })))
 const CustomerWorkspace = lazy(() => import('./workspaces/customer').then(module => ({ default: module.CustomerWorkspace })))
@@ -14,15 +17,15 @@ const ServiceManagerWorkspace = lazy(() => import('./workspaces/service-manager'
 const RegionalOperatorWorkspace = lazy(() => import('./workspaces/regional-operator'))
 const SupportAgentWorkspace = lazy(() => import('./workspaces/support-agent'))
 
-function RouteLoading() {
-  return <main className="screen-loading"><span className="spinner"/>Loading…</main>
+function RouteLoading({ admin = false }: { admin?: boolean }) {
+  return admin ? <AdminLoadingScreen/> : <main className="screen-loading"><span className="spinner"/>Loading…</main>
 }
 
 export function App() {
   const location = useLocation()
-  if (location.pathname.startsWith('/admin')) return <Suspense fallback={<RouteLoading/>}><AdminWorkspace /></Suspense>
+  if (location.pathname.startsWith('/admin')) return <Suspense fallback={<RouteLoading admin/>}><AdminWorkspace /></Suspense>
   return <Suspense fallback={<RouteLoading/>}><Routes>
-    <Route path="/" element={<CustomerLandingPage/>} />
+    <Route path="/" element={<Suspense fallback={<CustomerHomeLoading/>}><CustomerLandingPage/></Suspense>} />
     <Route path="/services" element={<ServiceListingPage/>} />
     <Route path="/services/:id" element={<ServiceDetailsPage/>} />
     <Route path="/providers" element={<ProviderSearchPage/>} />

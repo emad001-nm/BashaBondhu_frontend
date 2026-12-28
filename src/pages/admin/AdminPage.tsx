@@ -3,6 +3,7 @@ import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-rou
 import { Activity, ArrowDown, ArrowRight, ArrowUpRight, BadgeCheck, Bell, BriefcaseBusiness, Camera, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, LayoutDashboard, LogOut, Menu, Search, Settings, Shield, SlidersHorizontal, Users, X } from 'lucide-react'
 import { api, messageForError, type Account, type AccountStatus, type AuditRecord, type Overview, type Page, type Role } from '../../api'
 import { DashboardAppearancePanel, useDashboardPreferences } from '../../DashboardAppearance'
+import AdminLoadingScreen from './AdminLoadingScreen'
 import './loading-states.css'
 import './admin-polish.css'
 const ManagerManagementPage = lazy(() => import('./ManagerManagementPage'))
@@ -511,7 +512,7 @@ function AuditPage() {
 
 function StatusPill({status}:{status:AccountStatus}) { return <span className={`status-pill ${status.toLowerCase()}`}><i/>{statusLabel(status)}</span> }
 function ErrorState({message,onRetry}:{message:string;onRetry:()=>void}) { return <div className="error-state"><div className="error-mark">!</div><b>We couldn’t load this view</b><p>{message}</p><button className="button button-quiet" onClick={onRetry}>Try again</button></div> }
-function ScreenLoading(){return <div className="screen-loading"><span className="spinner"/>Loading admin workspace</div>}
+function ScreenLoading(){return <AdminLoadingScreen/>}
 function initials(name:string){return name.split(' ').filter(Boolean).slice(0,2).map(x=>x[0]).join('').toUpperCase()}
 function roleLabel(role:Role){return ({CUSTOMER:'Customer',PROVIDER:'Provider',SERVICE_MANAGER:'Manager',REGIONAL_OPERATOR:'Regional operator',SUPPORT_AGENT:'Support agent',ADMIN:'Admin'})[role]}
 function statusLabel(status:AccountStatus){return ({ACTIVE:'Active',INACTIVE:'Inactive',SUSPENDED:'Suspended',PENDING_VERIFICATION:'Pending verification',DELETED:'Deleted'})[status]}
