@@ -24,8 +24,6 @@ import {
   formatExperience,
   formatMoney,
   initialsOf,
-  resolveCategoryIcon,
-  resolveCategoryTone,
   type HomepageMeta,
   type PublicProvider,
 } from './homepageData'
@@ -142,6 +140,7 @@ export default function ServiceDetailsPage() {
     if (nextId) {
       localStorage.setItem('bb_division_id', nextId)
       localStorage.setItem('bb_service_location', nextId)
+      localStorage.removeItem('bb_district_id')
       setParams({ locationId: nextId }, { replace: true })
     } else {
       setParams({}, { replace: true })
@@ -154,8 +153,6 @@ export default function ServiceDetailsPage() {
     navigate(`/book?serviceId=${encodeURIComponent(data.id)}&mode=${action}${locationId ? `&locationId=${encodeURIComponent(locationId)}` : ''}`)
   }
 
-  const Icon = data ? resolveCategoryIcon(data.categorySlug, data.iconKey) : null
-  const tone = data ? resolveCategoryTone(data.categorySlug, data.iconKey) : null
   const durationLabel = data ? formatDuration(data.estimatedMinutes, bn) : null
   const priceLabel = !data
     ? ''
@@ -196,16 +193,9 @@ export default function ServiceDetailsPage() {
             {/* Top Split Hero Card */}
             <header className="sd-hero-card">
               <div className="sd-hero-media">
-                {data.imageUrl?.startsWith('https://') ? (
+                {data.imageUrl?.startsWith('https://') && (
                   <img src={cloudinaryUrl(data.imageUrl, { width: 720, height: 480, crop: 'fill' })} alt={data.name} />
-                ) : Icon && tone ? (
-                  <div className="sd-hero-fallback">
-                    <span className="sd-hero-icon" style={{ background: tone.bg, color: tone.fg }}>
-                      <Icon size={38} strokeWidth={1.7} />
-                    </span>
-                    <small>{data.categoryName}</small>
-                  </div>
-                ) : null}
+                )}
               </div>
 
               <div className="sd-hero-info">

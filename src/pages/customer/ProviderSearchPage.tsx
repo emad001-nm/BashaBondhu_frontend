@@ -96,6 +96,21 @@ export default function ProviderSearchPage() {
   }, [])
 
   useEffect(() => {
+    if (!locationId) {
+      localStorage.removeItem('bb_service_location')
+      localStorage.removeItem('bb_district_id')
+      return
+    }
+    localStorage.setItem('bb_service_location', locationId)
+    if (locationId === localStorage.getItem('bb_division_id') || divisions.some((division) => division.id === locationId)) {
+      localStorage.setItem('bb_division_id', locationId)
+      localStorage.removeItem('bb_district_id')
+    } else if (divisions.length) {
+      localStorage.setItem('bb_district_id', locationId)
+    }
+  }, [locationId, divisions])
+
+  useEffect(() => {
     const next = new URLSearchParams()
     if (debouncedQuery) next.set('q', debouncedQuery)
     if (category) next.set('category', category)
@@ -182,8 +197,8 @@ export default function ProviderSearchPage() {
         lang={lang}
         onToggleLang={() => setLang((c) => (c === 'en' ? 'bn' : 'en'))}
         divisions={divisions}
-        divisionId={locationId}
-        onChangeDivision={(id) => { setLocationId(id); setPage(0) }}
+        divisionId={divisions.some((division) => division.id === locationId) ? locationId : localStorage.getItem('bb_division_id') || ''}
+        onChangeDivision={(id) => { setLocationId(id); localStorage.setItem('bb_division_id', id); localStorage.setItem('bb_service_location', id); localStorage.removeItem('bb_district_id'); setPage(0) }}
         onOpenAuth={(mode) => setAuthMode(mode)}
         announcements={meta?.announcements || []}
       />

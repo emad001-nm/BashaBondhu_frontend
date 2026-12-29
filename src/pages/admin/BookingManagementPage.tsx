@@ -25,12 +25,17 @@ export default function BookingManagementPage() {
     setLoading(true); setError('')
     try {
       const params = { ...filters, reference: filters.reference || undefined, customer: filters.customer || undefined, provider: filters.provider || undefined, locationId: filters.locationId || undefined, serviceId: filters.serviceId || undefined, status: filters.status || undefined, delayed: filters.delayed || undefined, page, size: 20 }
-      const [rows, totals] = await Promise.all([api.get<Page<AdminBooking>>('/admin/bookings', { params }), api.get<BookingDashboard>('/admin/bookings/summary')])
-      setData(rows.data); setSummary(totals.data)
+      const { data: rows } = await api.get<Page<AdminBooking>>('/admin/bookings', { params })
+      setData(rows)
     } catch (failure) { setError(messageForError(failure)) }
     finally { setLoading(false) }
   }, [filters, page])
   useEffect(() => { void load() }, [load])
+  const loadSummary = useCallback(async () => {
+    try { const { data: totals } = await api.get<BookingDashboard>('/admin/bookings/summary'); setSummary(totals) }
+    catch { /* Keep booking rows available if the metrics request fails. */ }
+  }, [])
+  useEffect(() => { void loadSummary() }, [loadSummary])
   useEffect(() => {
     api.get<LocationRecord[]>('/admin/locations').then(({ data: rows }) => setLocations(rows.filter(location => location.active))).catch(() => setLocations([]))
     api.get<Page<ManagedService>>('/admin/services', { params: { size: 100 } }).then(({ data: result }) => setServices(result.content)).catch(() => setServices([]))
@@ -43,7 +48,7 @@ export default function BookingManagementPage() {
     const form = new FormData(event.currentTarget)
     try {
       await api.patch(`/admin/bookings/${override.id}/status`, { status: String(form.get('status')), reason: String(form.get('reason') || '').trim() })
-      setOverride(null); notify('Booking status updated. The override was added to the audit history.'); await load()
+      setOverride(null); notify('Booking status updated. The override was added to the audit history.'); await Promise.all([load(), loadSummary()])
       if (selected?.id === override.id) setSelected({ ...selected, status: String(form.get('status')) as BookingStatus })
     } catch (failure) { setError(messageForError(failure)) }
   }

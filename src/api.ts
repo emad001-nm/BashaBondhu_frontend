@@ -503,3 +503,15 @@ export interface ProviderServiceArea {
   locationId:string; parentId:string|null; name:string; code:string; level:LocationLevel
   coverageStatus:ServiceCoverageStatus; selected:boolean; available:boolean; travelDistanceKm:number|null
 }
+export interface AccountInsights {
+  userId: string
+  role: string
+  bookingStats: { total: number; completed: number; active: number; cancelled: number; disputed: number; totalValue: number }
+  recentBookings: { id: string; reference: string; serviceName: string; status: string; value: number | null; scheduledAt: string | null; cancellationReason: string | null }[]
+  complaintStats: { total: number; open: number; resolved: number }
+  recentComplaints: { id: string; reference: string; kind: string; category: string; status: string; description: string; createdAt: string }[]
+  suspiciousSignals: string[]
+  serviceCategories: string[]
+  serviceAreas: string[]
+  providerPerformance: { completedJobs: number; cancelledJobs: number; totalJobs: number; averageRating: number | null; reviewCount: number } | null
+}

@@ -222,3 +222,245 @@ html[data-admin-effective-scheme="dark"] .admin-app .users-table .row-action:hov
     flex-wrap: wrap;
   }
 }
+
+/* Account retention note & live MongoDB insights inside UserProfileDialog (8.3 / 8.4 / 8.5) */
+.admin-app .retention-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 12px 0 4px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid #d7e6e3;
+  background: #f3f9f8;
+  color: #36505b;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.admin-app .retention-note svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: #0b7a70;
+}
+
+.admin-app .insight-kpi-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.admin-app .insight-kpi-row > div {
+  padding: 11px 12px;
+  border: 1px solid #e4ecee;
+  border-radius: 10px;
+  background: #f8fbfb;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.admin-app .insight-kpi-row span {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #5c7080;
+}
+
+.admin-app .insight-kpi-row b {
+  font-size: 17px;
+  color: #10243a;
+}
+
+.admin-app .insight-kpi-row small {
+  font-size: 10px;
+  color: #6b7d8b;
+}
+
+.admin-app .insight-block {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.admin-app .insight-block > b {
+  font-size: 12px;
+  color: #10243a;
+}
+
+.admin-app .insight-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.admin-app .insight-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 11px;
+  border: 1px solid #e5ecef;
+  border-radius: 9px;
+  background: #fff;
+}
+
+.admin-app .insight-row strong {
+  display: block;
+  font-size: 11.5px;
+  color: #10243a;
+}
+
+.admin-app .insight-row small {
+  display: block;
+  font-size: 10.5px;
+  color: #647887;
+  line-height: 1.35;
+}
+
+.admin-app .insight-row-end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.admin-app .insight-row-end b {
+  font-size: 11.5px;
+  color: #10243a;
+}
+
+.admin-app .insight-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #eef6f4;
+  color: #0b7a70;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.admin-app .insight-badge.warn {
+  background: #fef3e7;
+  color: #b45309;
+}
+
+.admin-app .insight-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.admin-app .insight-chip {
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid #cce5e0;
+  background: #eef6f4;
+  color: #0b7a70;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.admin-app .insight-chip.area {
+  border-color: #d6e0ec;
+  background: #f2f6fa;
+  color: #1e3a5f;
+}
+
+.admin-app .insight-signal-list {
+  margin: 0;
+  padding: 9px 12px 9px 26px;
+  border-radius: 9px;
+  border: 1px solid #f5d8b8;
+  background: #fff9f2;
+  color: #9a4a09;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.admin-app .insight-clean,
+.admin-app .insight-empty {
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: #f6f9fa;
+  color: #5b7080;
+  font-size: 11px;
+}
+
+.admin-app .insight-clean {
+  background: #eef6f4;
+  color: #0b7a70;
+}
+
+@media (max-width: 760px) {
+  .admin-app .insight-kpi-row {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-app .insight-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+html[data-admin-effective-scheme="dark"] .admin-app .insight-kpi-row > div,
+html[data-admin-effective-scheme="dark"] .admin-app .insight-row {
+  background: #172739;
+  border-color: #2f4256;
+}
+
+html[data-admin-effective-scheme="dark"] .admin-app .insight-kpi-row b,
+html[data-admin-effective-scheme="dark"] .admin-app .insight-block > b,
+html[data-admin-effective-scheme="dark"] .admin-app .insight-row strong,
+html[data-admin-effective-scheme="dark"] .admin-app .insight-row-end b {
+  color: #e8f0f6;
+}
+
+html[data-admin-effective-scheme="dark"] .admin-app .retention-note {
+  background: #172e35;
+  border-color: #2c5154;
+  color: #cce5e0;
+}
+
+html[data-admin-effective-scheme="dark"] .admin-app .insight-clean,
+html[data-admin-effective-scheme="dark"] .admin-app .insight-empty {
+  background: #162637;
+  color: #b7c8d6;
+}
+
+.admin-app .required-mark {
+  color: #dc2626;
+  font-weight: 700;
+}
+
+.admin-app .dialog-hint {
+  margin: 8px 0 0;
+  font-size: 11px;
+  color: #5b7080;
+}
+
+.admin-app .dialog-error {
+  margin: 8px 0 0;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 11.5px;
+}
+
+html[data-admin-effective-scheme="dark"] .admin-app .dialog-hint {
+  color: #9cb3c5;
+}
+
+html[data-admin-effective-scheme="dark"] .admin-app .dialog-error {
+  background: #3a1d22;
+  border-color: #6b2932;
+  color: #fecaca;
+}

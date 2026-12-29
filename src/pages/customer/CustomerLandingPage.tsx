@@ -16,7 +16,7 @@ import {
   ThumbsUp,
   UsersRound,
 } from 'lucide-react'
-import { cachedGet, prefetchGet, readCachedSync, type Page, type PublicLocation } from '../../api'
+import { api, cachedGet, prefetchGet, readCachedSync, type Page, type PublicLocation } from '../../api'
 import CustomerAuthModal from './CustomerAuthModal'
 import CustomerHeader from './CustomerHeader'
 import CustomerFooter from './CustomerFooter'
@@ -29,7 +29,6 @@ import {
   formatExperience,
   formatMoney,
   initialsOf,
-  resolveCategoryIcon,
   resolveCategoryTone,
   type CoverageDivision,
   type HomepageMeta,
@@ -87,12 +86,12 @@ export default function CustomerLandingPage() {
   const [divisions, setDivisions] = useState<PublicLocation[]>(() => readCachedSync<PublicLocation[]>('/locations', { level: 'DIVISION' }) || [])
   const [districts, setDistricts] = useState<PublicLocation[]>([])
   const [divisionId, setDivisionId] = useState(() => localStorage.getItem('bb_division_id') || '')
-  const [districtId, setDistrictId] = useState('')
+  const [districtId, setDistrictId] = useState(() => localStorage.getItem('bb_district_id') || '')
   const [query, setQuery] = useState('')
   const [meta, setMeta] = useState<HomepageMeta | null>(() => readCachedSync<HomepageMeta>('/public/homepage-meta'))
   const [providers, setProviders] = useState<PublicProvider[]>(() => {
-    const initialDiv = localStorage.getItem('bb_division_id') || ''
-    return readCachedSync<PublicProvider[]>('/providers/featured', { limit: 6, ...(initialDiv ? { locationId: initialDiv } : {}) }) || []
+    const initialLocation = localStorage.getItem('bb_district_id') || localStorage.getItem('bb_division_id') || ''
+    return readCachedSync<PublicProvider[]>('/providers/featured', { limit: 6, ...(initialLocation ? { locationId: initialLocation } : {}) }) || []
   })
   const [selectedCoverageId, setSelectedCoverageId] = useState('')
   const [copiedCode, setCopiedCode] = useState<string | null>(null)
@@ -132,47 +131,52 @@ export default function CustomerLandingPage() {
   }, [])
 
   useEffect(() => {
-    if (!('IntersectionObserver' in window)) return
-    const cards = Array.from(document.querySelectorAll<HTMLElement>('.hp-svc-card'))
-    if (!cards.length) return
-    const observer = new IntersectionObserver((entries) => {
-      entries.forEach((entry) => {
-        if (!entry.isIntersecting) return
-        entry.target.classList.add('hp-revealed')
-        observer.unobserve(entry.target)
-      })
-    }, { threshold: 0.12, rootMargin: '0px 0px -24px 0px' })
-    cards.forEach((card) => {
-      card.classList.add('hp-reveal-ready')
-      observer.observe(card)
-    })
-    return () => observer.disconnect()
-  }, [popularServices])
+    let live = true
+    const refresh = () => {
+      if (document.visibilityState !== 'visible') return
+      api.get<PublicCategory[]>('/categories').then(({ data }) => {
+        if (live) { setCategories(data.filter((category) => !category.parentId)); setCategoryError(false) }
+      }).catch(() => { if (live) setCategoryError(true) })
+    }
+    const timer = window.setInterval(refresh, 30_000)
+    window.addEventListener('focus', refresh)
+    return () => { live = false; window.clearInterval(timer); window.removeEventListener('focus', refresh) }
+  }, [])
 
   useEffect(() => {
     let live = true
-    setDistrictId('')
     setDistricts([])
     if (divisionId) {
       localStorage.setItem('bb_division_id', divisionId)
-      localStorage.setItem('bb_service_location', divisionId)
       cachedGet<PublicLocation[]>('/locations', { level: 'DISTRICT', parentId: divisionId }, 10 * 60_000)
-        .then(({ data }) => { if (live) setDistricts(data) })
+        .then(({ data }) => {
+          if (!live) return
+          setDistricts(data)
+          setDistrictId((current) => current && data.some((district) => district.id === current) ? current : '')
+        })
         .catch(() => {})
     }
     return () => { live = false }
   }, [divisionId])
 
   useEffect(() => {
+    if (districtId) localStorage.setItem('bb_district_id', districtId)
+    else localStorage.removeItem('bb_district_id')
+    const selectedLocation = districtId || divisionId
+    if (selectedLocation) localStorage.setItem('bb_service_location', selectedLocation)
+    else localStorage.removeItem('bb_service_location')
+  }, [divisionId, districtId])
+
+  useEffect(() => {
     let live = true
     cachedGet<PublicProvider[]>('/providers/featured', {
       limit: 6,
-      ...(divisionId ? { locationId: divisionId } : {}),
+      ...((districtId || divisionId) ? { locationId: districtId || divisionId } : {}),
     }, 60_000)
       .then(({ data }) => { if (live) setProviders(data) })
       .catch(() => { if (live) setProviders([]) })
     return () => { live = false }
-  }, [divisionId])
+  }, [divisionId, districtId])
 
   const displayCategories = categories.slice(0, 9)
   const adminHeroUrl = meta?.siteInfo.homepageHeroImageUrl?.startsWith('https://')
@@ -201,7 +205,7 @@ export default function CustomerLandingPage() {
   function handleStepClick(index: number) {
     const locQuery = divisionId ? `?divisionId=${encodeURIComponent(divisionId)}` : ''
     if (index === 0) navigate(`/services${locQuery}`)
-    else if (index >= 1 && index <= 4) navigate(`/book${divisionId ? `?locationId=${encodeURIComponent(divisionId)}` : ''}`)
+    else if (index >= 1 && index <= 4) navigate(`/book${(districtId || divisionId) ? `?locationId=${encodeURIComponent(districtId || divisionId)}` : ''}`)
     else if (index === 5) navigate('/providers')
     else navigate('/services')
   }
@@ -228,7 +232,7 @@ export default function CustomerLandingPage() {
         onToggleLang={() => setLang((c) => (c === 'en' ? 'bn' : 'en'))}
         divisions={divisions}
         divisionId={divisionId}
-        onChangeDivision={(id) => { setDivisionId(id); setDistrictId('') }}
+        onChangeDivision={(id) => { setDivisionId(id); setDistrictId(''); localStorage.removeItem('bb_district_id'); localStorage.setItem('bb_service_location', id) }}
         onOpenAuth={(mode) => setAuthMode(mode)}
         announcements={meta?.announcements || []}
       />
@@ -266,7 +270,7 @@ export default function CustomerLandingPage() {
                   <MapPin size={15} />
                   <select
                     value={divisionId}
-                    onChange={(e) => setDivisionId(e.target.value)}
+                    onChange={(e) => { setDivisionId(e.target.value); setDistrictId(''); localStorage.removeItem('bb_district_id') }}
                     aria-label={t.hero.divisionPlaceholder}
                   >
                     <option value="">{t.hero.divisionPlaceholder}</option>
@@ -280,7 +284,7 @@ export default function CustomerLandingPage() {
                     <Building2 size={14} />
                     <select
                       value={districtId}
-                      onChange={(e) => setDistrictId(e.target.value)}
+                      onChange={(e) => { setDistrictId(e.target.value); if (e.target.value) localStorage.setItem('bb_district_id', e.target.value); else localStorage.removeItem('bb_district_id') }}
                       aria-label={t.hero.districtPlaceholder}
                     >
                       <option value="">{t.hero.districtPlaceholder}</option>
@@ -299,7 +303,7 @@ export default function CustomerLandingPage() {
                 <button
                   type="button"
                   className="hp-cta-pill"
-                  onClick={() => navigate(`/book${divisionId ? `?locationId=${encodeURIComponent(divisionId)}` : ''}`)}
+                  onClick={() => navigate(`/book${(districtId || divisionId) ? `?locationId=${encodeURIComponent(districtId || divisionId)}` : ''}`)}
                 >
                   {t.hero.primaryCta} <ArrowRight size={16} />
                 </button>
@@ -335,7 +339,6 @@ export default function CustomerLandingPage() {
                   style={{ '--cat-cols': Math.min(displayCategories.length, 9) } as CSSProperties}
                 >
                   {displayCategories.map((cat) => {
-                    const Icon = resolveCategoryIcon(cat.slug, cat.iconKey)
                     const tone = resolveCategoryTone(cat.slug, cat.iconKey)
                     return (
                       <button
@@ -344,21 +347,17 @@ export default function CustomerLandingPage() {
                         className="hp-cat-card"
                         onClick={() => handleCategoryClick(cat)}
                       >
-                        <span
+                        {cat.imageUrl?.startsWith('https://') && <span
                           className="hp-cat-card-icon"
                           style={{ background: tone.bg, color: tone.fg }}
                         >
-                          {cat.imageUrl?.startsWith('https://') ? (
                             <img
                               src={cloudinaryUrl(cat.imageUrl, { width: 96, height: 96, crop: 'fill' })}
                               alt=""
                               loading="lazy"
                               decoding="async"
                             />
-                          ) : (
-                            <Icon size={24} strokeWidth={1.9} />
-                          )}
-                        </span>
+                        </span>}
                         <b>{cat.name}</b>
                       </button>
                     )
@@ -514,7 +513,6 @@ export default function CustomerLandingPage() {
               ) : (
                 <div className="hp-svc-grid">
                   {popularServices.map((svc) => {
-                    const Icon = resolveCategoryIcon(svc.categorySlug)
                     const priceLabel =
                       svc.pricingMethod === 'QUOTATION_REQUIRED'
                         ? t.popularServices.quoteRequired
@@ -528,22 +526,11 @@ export default function CustomerLandingPage() {
                     return (
                       <Link
                         key={svc.id}
-                        className="hp-svc-card"
-                        to={`/services/${svc.id}${divisionId ? `?locationId=${divisionId}` : ''}`}
-                        onMouseEnter={() => prefetchGet(`/services/${svc.id}/details`, divisionId ? { locationId: divisionId } : undefined, 120_000)}
+                        className={`hp-svc-card${svc.imageUrl?.startsWith('https://') ? ' has-image' : ''}`}
+                        to={`/services/${svc.id}${(districtId || divisionId) ? `?locationId=${districtId || divisionId}` : ''}`}
+                        onMouseEnter={() => prefetchGet(`/services/${svc.id}/details`, (districtId || divisionId) ? { locationId: districtId || divisionId } : undefined, 120_000)}
                       >
-                        <div className="hp-svc-thumb">
-                          {svc.imageUrl?.startsWith('https://') ? (
-                            <img src={cloudinaryUrl(svc.imageUrl, { width: 420, height: 250, crop: 'fill' })} alt={svc.name} loading="lazy" decoding="async" />
-                          ) : (
-                            <div className="hp-svc-fallback">
-                              <span className="hp-svc-fallback-icon">
-                                <Icon size={24} strokeWidth={1.8} />
-                              </span>
-                              {svc.categoryName && <small>{svc.categoryName}</small>}
-                            </div>
-                          )}
-                        </div>
+                        {svc.imageUrl?.startsWith('https://') && <div className="hp-svc-thumb"><img src={cloudinaryUrl(svc.imageUrl, { width: 420, height: 250, crop: 'fill' })} alt={svc.name} loading="lazy" decoding="async" /></div>}
                         <div className="hp-svc-body">
                           <h3>{svc.name}</h3>
                           <p>{svc.description}</p>
@@ -567,7 +554,7 @@ export default function CustomerLandingPage() {
             <div className="bb-container">
               <div className="hp-head">
                 <h2>{t.professionals.title}</h2>
-                <Link className="bb-link-arrow" to="/providers">
+                <Link className="bb-link-arrow" to={`/providers${(districtId || divisionId) ? `?locationId=${encodeURIComponent(districtId || divisionId)}` : ''}`}>
                   {t.professionals.viewAll} <ArrowRight size={14} />
                 </Link>
               </div>

@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
 import { Activity, ArrowDown, ArrowRight, ArrowUpRight, BadgeCheck, Bell, BriefcaseBusiness, Camera, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, LayoutDashboard, LogOut, Menu, Search, Settings, Shield, SlidersHorizontal, Users, X } from 'lucide-react'
-import { api, messageForError, readFreshLoginUser, type Account, type AccountStatus, type AuditRecord, type Overview, type Page, type Role } from '../../api'
+import { api, messageForError, readFreshLoginUser, type Account, type AccountInsights, type AccountStatus, type AuditRecord, type Overview, type Page, type Role } from '../../api'
 import { DashboardAppearancePanel, useDashboardPreferences } from '../../DashboardAppearance'
 import AdminLoadingScreen from './AdminLoadingScreen'
 import './loading-states.css'
@@ -244,7 +244,7 @@ function OverviewPage({ user }: { user: SessionUser }) {
       </>}
       {(tab==='overview'||tab==='platform')&&<section className="chart-section"><div className="section-heading"><div><h2>Trends and performance</h2><p>Booking, growth, service quality and payment patterns</p></div></div><div className="chart-grid">
         <ChartPanel title="Monthly booking trends" points={data?.charts.monthlyBookings} kind="bookings"/>
-        <ChartPanel title="Monthly revenue trends" points={data?.charts.monthlyRevenue} kind="revenue"/>
+        <ChartPanel title="Monthly revenue trends" points={data?.charts.monthlyRevenue} kind="revenue" currency/>
         <ChartPanel title="User registration trends" points={data?.charts.registrations} kind="users"/>
         <ChartPanel title="Service category popularity" points={data?.charts.categoryPopularity} kind="categories"/>
         <ChartPanel title="Division-wise service demand" points={data?.charts.divisionDemand} kind="locations"/>
@@ -252,7 +252,7 @@ function OverviewPage({ user }: { user: SessionUser }) {
         <ChartPanel title="Customer satisfaction" points={data?.charts.customerSatisfaction} kind="ratings"/>
         <ChartPanel title="Payment method distribution" points={data?.charts.paymentMethods} kind="payments"/>
       </div></section>}
-      <div className="data-note"><Shield size={16}/><span>{totalUsers.toLocaleString()} user accounts and {data?.platform.activeServices.toLocaleString() ?? '—'} active services are connected. Booking, finance, location, support and review data will appear when their backend modules are connected.</span><Link to="/admin/users">Manage users <ArrowRight size={14}/></Link></div>
+      <div className="data-note"><Shield size={16}/><span>{totalUsers.toLocaleString()} user accounts, {data?.bookings.total?.toLocaleString() ?? '0'} bookings, and {data?.platform.activeServices.toLocaleString() ?? '0'} active services fetched live from MongoDB.</span><Link to="/admin/users">Manage users <ArrowRight size={14}/></Link></div>
     </>}
   </main>
 }
@@ -279,9 +279,9 @@ function MetricCard({ label, value, icon, tone, currency = false, suffix = '' }:
   const formatted = unavailable ? '—' : currency ? `৳${value.toLocaleString('en-BD')}` : value.toLocaleString('en-BD')
   return <article className={`metric-card ${unavailable ? 'metric-unavailable' : ''}`}><span className={`metric-icon ${tone}`}>{icon}</span><span className="metric-label">{label}</span><strong className="metric-value">{formatted}{!unavailable && suffix && <small>{suffix}</small>}</strong>{unavailable && <span className="metric-hint">Not connected</span>}</article>
 }
-function ChartPanel({ title, points, kind }: { title: string; points?: { label: string; value: number }[]; kind: string }) {
+function ChartPanel({ title, points, kind, currency = false }: { title: string; points?: { label: string; value: number }[]; kind: string; currency?: boolean }) {
   const maximum = points?.reduce((largest, point) => Math.max(largest, point.value), 0) ?? 0
-  return <section className="chart-panel"><div className="chart-panel-head"><div><h3>{title}</h3><p>Platform-wide view</p></div><span className="chart-menu" aria-hidden="true">•••</span></div>{points?.length ? <div className="chart-values">{points.map(point=><div className="chart-value-row" key={point.label}><span>{point.label}</span><div><i style={{width:`${maximum ? Math.max(3,point.value/maximum*100) : 0}%`}}/></div><b>{point.value.toLocaleString()}</b></div>)}</div> : <div className="chart-empty"><span className={`chart-empty-icon ${kind}`}><Activity size={18}/></span><b>Waiting for {kind} data</b><p>This chart will fill when the related platform records are available.</p></div>}</section>
+  return <section className="chart-panel"><div className="chart-panel-head"><div><h3>{title}</h3><p>Platform-wide view</p></div><span className="chart-menu" aria-hidden="true">•••</span></div>{points?.length ? <div className="chart-values">{points.map(point=><div className="chart-value-row" key={point.label}><span>{point.label}</span><div><i style={{width:`${maximum && point.value > 0 ? Math.max(3,point.value/maximum*100) : 0}%`}}/></div><b>{currency ? `৳${point.value.toLocaleString('en-BD')}` : point.value.toLocaleString('en-BD')}</b></div>)}</div> : <div className="chart-empty"><span className={`chart-empty-icon ${kind}`}><Activity size={18}/></span><b>Waiting for {kind} data</b><p>This chart will fill when the related platform records are available.</p></div>}</section>
 }
 function FinanceIcon(){return <span className="finance-icon">৳</span>}
 
@@ -339,6 +339,7 @@ function UsersPage({ initialRole = '', initialStatus = '', pageTitle = 'User man
   const [selected, setSelected] = useState<Account | null>(null)
   const [viewing, setViewing] = useState<Account | null>(null)
   const [busyId, setBusyId] = useState('')
+  const [saveError, setSaveError] = useState('')
   const [toast, setToast] = useState('')
   async function load(nextPage = page) {
     setLoading(true); setError('')
@@ -346,19 +347,21 @@ function UsersPage({ initialRole = '', initialStatus = '', pageTitle = 'User man
     catch (failure) { setError(messageForError(failure)) }
     finally { setLoading(false) }
   }
-  useEffect(() => { void load(page) }, [query, role, status, page, apiBase, providerMode])
+  useEffect(() => { void load(page) }, [query, role, status, page, apiBase, providerMode, verificationMode])
   useEffect(() => { setRole(initialRole); setStatus(initialStatus); setPage(0) }, [initialRole, initialStatus])
   function search(event: FormEvent) { event.preventDefault(); setPage(0); setQuery(searchInput.trim()) }
   async function changeAccess(nextRole: Role, nextStatus: AccountStatus, reason: string) {
     if (!selected) return
+    const trimmedReason = reason.trim()
     setBusyId(selected.id)
+    setSaveError('')
     try {
-      if(providerMode) await api.patch(`/admin/providers/${selected.id}/status`, { status: nextStatus, reason })
-      else if(verificationMode) await api.patch(`/admin/provider-verification/${selected.id}/decision`, { decision: nextStatus==='ACTIVE'?'APPROVE':nextStatus==='INACTIVE'?'REJECT':'SUSPEND', reason })
-      else await api.patch(`/admin/users/${selected.id}/access`, { role: nextRole, status: nextStatus, reason })
+      if(providerMode) await api.patch(`/admin/providers/${selected.id}/status`, { status: nextStatus, reason: trimmedReason })
+      else if(verificationMode) await api.patch(`/admin/provider-verification/${selected.id}/decision`, { decision: nextStatus==='ACTIVE'?'APPROVE':nextStatus==='INACTIVE'?'REJECT':'SUSPEND', reason: trimmedReason })
+      else await api.patch(`/admin/users/${selected.id}/access`, { role: nextRole, status: nextStatus, reason: trimmedReason })
       setSelected(null); setToast(verificationMode?'Provider verification decision saved.':providerMode?'Provider status updated.':'Account role and access updated.'); await load(page); window.setTimeout(() => setToast(''), 3500)
     }
-    catch (failure) { setToast(messageForError(failure)); window.setTimeout(() => setToast(''), 4500) }
+    catch (failure) { setSaveError(messageForError(failure)) }
     finally { setBusyId('') }
   }
   const total = pageData?.totalElements ?? 0
@@ -373,8 +376,8 @@ function UsersPage({ initialRole = '', initialStatus = '', pageTitle = 'User man
       {pageData && !error && <div className="table-footer"><span>Showing {total===0?0:pageData.number*pageData.size+1}–{Math.min((pageData.number+1)*pageData.size,total)} of {total.toLocaleString()} users</span><div className="pagination"><button disabled={pageData.first||loading} aria-label="Previous page" onClick={()=>setPage(p=>Math.max(0,p-1))}><ChevronLeft size={17}/></button><span>Page {pageData.totalPages===0?0:pageData.number+1} of {pageData.totalPages}</span><button disabled={pageData.last||loading} aria-label="Next page" onClick={()=>setPage(p=>p+1)}><ChevronRight size={17}/></button></div></div>}
     </section>
     <div className="table-footnote"><Shield size={15}/> Administrator account changes are recorded in <Link to="/admin/audit">Audit history <ArrowRight size={13}/></Link></div>
-    {selected && <AccessDialog account={selected} busy={busyId===selected.id} allowRoleChange={!providerMode&&!verificationMode} verificationMode={verificationMode} onClose={()=>setSelected(null)} onSave={changeAccess}/>}
-    {viewing && <UserProfileDialog account={viewing} resourceBase={providerMode||verificationMode?'/admin/providers':'/admin/users'} verificationMode={verificationMode} onClose={()=>setViewing(null)} onManage={()=>{setSelected(viewing);setViewing(null)}}/>}
+    {selected && <AccessDialog account={selected} busy={busyId===selected.id} error={saveError} allowRoleChange={!providerMode&&!verificationMode} verificationMode={verificationMode} onClose={()=>{setSelected(null);setSaveError('')}} onSave={changeAccess}/>}
+    {viewing && <UserProfileDialog account={viewing} resourceBase={providerMode||verificationMode?'/admin/providers':'/admin/users'} verificationMode={verificationMode} onClose={()=>setViewing(null)} onManage={()=>{setSaveError('');setSelected(viewing);setViewing(null)}}/>}
     {toast && <div className="toast" role="status">{toast}</div>}
   </main>
 }
@@ -391,12 +394,20 @@ function ProviderVerificationPage() {
   return <UsersPage initialRole="PROVIDER" initialStatus="PENDING_VERIFICATION" pageTitle="Provider verification" apiBase="/admin/providers" verificationMode/>
 }
 
-function AccessDialog({ account, busy, allowRoleChange, verificationMode=false, onClose, onSave }: { account: Account; busy: boolean; allowRoleChange:boolean; verificationMode?:boolean; onClose:()=>void; onSave:(role:Role,status:AccountStatus,reason:string)=>Promise<void> }) {
+function AccessDialog({ account, busy, error = '', allowRoleChange, verificationMode=false, onClose, onSave }: { account: Account; busy: boolean; error?: string; allowRoleChange:boolean; verificationMode?:boolean; onClose:()=>void; onSave:(role:Role,status:AccountStatus,reason:string)=>Promise<void> }) {
   const [role,setRole]=useState<Role>(account.role)
   const [status,setStatus]=useState<AccountStatus>(account.status)
   const [reason,setReason]=useState('')
   const changed=(allowRoleChange&&role!==account.role)||status!==account.status
-  return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose()}}><section className="status-dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title"><div className="dialog-top"><div className="dialog-icon"><Shield size={18}/></div><button className="icon-button" onClick={onClose} aria-label="Close"><X size={18}/></button></div><h2 id="dialog-title">{verificationMode?'Provider verification decision':allowRoleChange?'Manage account access':'Manage provider status'}</h2><p>{verificationMode?'Approve, reject or suspend the verification for':'Activate, suspend or restore access for'} <b>{account.fullName}</b>. {verificationMode?'A reason is required and recorded in verification history.':'Every change is recorded in the admin audit history.'}</p>{allowRoleChange&&<label className="dialog-label">Account role<select value={role} onChange={e=>setRole(e.target.value as Role)}><option value="CUSTOMER">Customer</option><option value="PROVIDER">Provider</option><option value="SERVICE_MANAGER">Service manager</option><option value="REGIONAL_OPERATOR">Regional operator</option><option value="SUPPORT_AGENT">Support agent</option></select></label>}<label className="dialog-label">{verificationMode?'Decision':'Account status'}<select value={status} onChange={e=>setStatus(e.target.value as AccountStatus)}><option value="ACTIVE">{verificationMode?'Approve provider':'Active'}</option><option value="INACTIVE">{verificationMode?'Reject application':'Inactive'}</option><option value="SUSPENDED">{verificationMode?'Suspend verification':'Suspended'}</option>{!verificationMode&&<option value="PENDING_VERIFICATION">Pending verification</option>}{verificationMode&&account.status==='PENDING_VERIFICATION'&&<option value="PENDING_VERIFICATION" disabled>Pending verification</option>}</select></label><label className="dialog-label">{verificationMode&&status==='INACTIVE'?'Rejection reason':'Reason'}<textarea rows={3} maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} placeholder={verificationMode&&status==='INACTIVE'?'Explain why this application is being rejected':'Add a brief reason for the audit record'}/></label><div className="dialog-actions"><button className="button button-quiet" onClick={onClose} disabled={busy}>Cancel</button><button className="button button-primary" disabled={busy||!changed||!reason.trim()} onClick={()=>void onSave(role,status,reason)}>{busy?'Saving…':verificationMode&&status==='ACTIVE'?'Approve provider':verificationMode&&status==='INACTIVE'?'Reject application':verificationMode?'Suspend verification':'Save changes'}</button></div></section></div>
+  const hasReason=reason.trim().length>0
+  const hint=!changed&&!hasReason
+    ? (allowRoleChange?'Change role or status and enter a reason to enable Save.':'Change status and enter a reason to enable Save.')
+    : !changed
+      ? (allowRoleChange?'Select a different role or status to save.':'Select a different status to save.')
+      : !hasReason
+        ? 'Enter a brief reason (required for audit history) to enable Save.'
+        : ''
+  return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose()}}><section className="status-dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title"><div className="dialog-top"><div className="dialog-icon"><Shield size={18}/></div><button className="icon-button" onClick={onClose} aria-label="Close"><X size={18}/></button></div><h2 id="dialog-title">{verificationMode?'Provider verification decision':allowRoleChange?'Manage account access':'Manage provider status'}</h2><p>{verificationMode?'Approve, reject or suspend the verification for':'Activate, suspend or restore access for'} <b>{account.fullName}</b>. {verificationMode?'A reason is required and recorded in verification history.':'Every change is recorded in the admin audit history.'}</p>{allowRoleChange&&<label className="dialog-label">Account role<select value={role} onChange={e=>setRole(e.target.value as Role)}><option value="CUSTOMER">Customer</option><option value="PROVIDER">Provider</option><option value="SERVICE_MANAGER">Service manager</option><option value="REGIONAL_OPERATOR">Regional operator</option><option value="SUPPORT_AGENT">Support agent</option></select></label>}<label className="dialog-label">{verificationMode?'Decision':'Account status'}<select value={status} onChange={e=>setStatus(e.target.value as AccountStatus)}><option value="ACTIVE">{verificationMode?'Approve provider':'Active'}</option><option value="INACTIVE">{verificationMode?'Reject application':'Inactive'}</option><option value="SUSPENDED">{verificationMode?'Suspend verification':'Suspended'}</option>{!verificationMode&&<option value="PENDING_VERIFICATION">Pending verification</option>}{verificationMode&&account.status==='PENDING_VERIFICATION'&&<option value="PENDING_VERIFICATION" disabled>Pending verification</option>}</select></label><label className="dialog-label">{verificationMode&&status==='INACTIVE'?'Rejection reason':'Reason'} <span className="required-mark" aria-hidden="true">*</span><textarea rows={3} maxLength={500} required aria-required="true" value={reason} onChange={e=>setReason(e.target.value)} placeholder={verificationMode&&status==='INACTIVE'?'Explain why this application is being rejected':'Add a brief reason for the audit record (required)'}/></label>{!verificationMode&&<p className="retention-note"><Shield size={13}/><span>Permanent account deletion follows our data-retention and privacy policy and cannot be triggered from this dialog. Use Inactive or Suspended to restrict access safely.</span></p>}{error&&<p className="dialog-error" role="alert">{error}</p>}{hint&&<p className="dialog-hint" role="status">{hint}</p>}<div className="dialog-actions"><button className="button button-quiet" onClick={onClose} disabled={busy}>Cancel</button><button className="button button-primary" disabled={busy||!changed||!hasReason} onClick={()=>void onSave(role,status,reason)}>{busy?'Saving…':verificationMode&&status==='ACTIVE'?'Approve provider':verificationMode&&status==='INACTIVE'?'Reject application':verificationMode?'Suspend verification':'Save changes'}</button></div></section></div>
 }
 
 function UserProfileDialog({ account, resourceBase = '/admin/users', verificationMode = false, onClose, onManage }: { account: Account; resourceBase?:string; verificationMode?:boolean; onClose:()=>void; onManage:()=>void }) {
@@ -404,6 +415,9 @@ function UserProfileDialog({ account, resourceBase = '/admin/users', verificatio
   const [history,setHistory]=useState<AuditRecord[]>([])
   const [loading,setLoading]=useState(true)
   const [error,setError]=useState('')
+  const [insights,setInsights]=useState<AccountInsights|null>(null)
+  const [insightsLoading,setInsightsLoading]=useState(false)
+  const [insightsError,setInsightsError]=useState('')
   const [documents,setDocuments]=useState<{id:string;providerId:string;documentType:string;filename:string;contentType:string;uploadedAt:string}[]>([])
   const [documentsError,setDocumentsError]=useState('')
   const [requestOpen,setRequestOpen]=useState(false)
@@ -423,6 +437,16 @@ function UserProfileDialog({ account, resourceBase = '/admin/users', verificatio
     return ()=>{active=false}
   },[account.id,resourceBase])
   useEffect(()=>{
+    if(account.role!=='CUSTOMER'&&account.role!=='PROVIDER')return
+    let active=true
+    setInsightsLoading(true);setInsightsError('')
+    const insightsUrl=resourceBase==='/admin/providers'?`/admin/providers/${account.id}/insights`:`/admin/users/${account.id}/insights`
+    api.get<AccountInsights>(insightsUrl).then(response=>{if(active)setInsights(response.data)})
+      .catch(failure=>{if(active)setInsightsError(messageForError(failure))})
+      .finally(()=>{if(active)setInsightsLoading(false)})
+    return ()=>{active=false}
+  },[account.id,account.role,resourceBase])
+  useEffect(()=>{
     if(!verificationMode)return
     api.get<typeof documents>(`/admin/provider-verification/${account.id}/documents`).then(response=>setDocuments(response.data)).catch(failure=>setDocumentsError(messageForError(failure)))
   },[account.id,verificationMode])
@@ -436,6 +460,7 @@ function UserProfileDialog({ account, resourceBase = '/admin/users', verificatio
     try{await api.post(`/admin/provider-verification/${account.id}/request-documents`,{reason:requestReason});setRequestMessage('Request recorded in verification history. Provider notification delivery is not connected yet.');setRequestOpen(false);setRequestReason('')}
     catch(failure){setRequestMessage(messageForError(failure))}finally{setRequestBusy(false)}
   }
+  const readableStatus=(value:string)=>value.replaceAll('_',' ').toLowerCase().replace(/\b\w/g,c=>c.toUpperCase())
   return <div className="modal-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)onClose()}}>
     <section className="profile-dialog" role="dialog" aria-modal="true" aria-labelledby="profile-title">
       <div className="dialog-top"><div><span className="eyebrow">ACCOUNT PROFILE</span><h2 id="profile-title">User details</h2></div><button className="icon-button" onClick={onClose} aria-label="Close"><X size={18}/></button></div>
@@ -443,8 +468,44 @@ function UserProfileDialog({ account, resourceBase = '/admin/users', verificatio
       <div className="profile-detail-grid"><div><span>Account ID</span><code>{profile.id}</code></div><div><span>Phone</span><b>{profile.phone||'Not provided'}</b></div><div><span>Email verification</span><b>{profile.emailVerified?'Verified':'Not verified'}</b></div><div><span>Joined</span><b>{formatDate(profile.createdAt)}</b></div></div>
       <div className="profile-history-head"><div><h3>Account history</h3><p>Status and admin actions for this account</p></div><span className="audit-readonly"><Shield size={14}/> Read only</span></div>
       <div className="profile-history-list">{loading?<div className="history-loading"><span className="spinner"/>Loading account history…</div>:error?<div className="history-error">{error}</div>:history.length?history.map(entry=><div className="history-entry" key={entry.id}><span className="history-entry-icon"><Activity size={14}/></span><div><b>{entry.actionType.replaceAll('_',' ').toLowerCase()}</b><p>{entry.previousValue||'—'} <ArrowRight size={12}/> {entry.newValue||'—'}</p><small>{formatDate(entry.occurredAt)} · admin {entry.actorId.slice(0,8)}</small></div></div>):<div className="history-empty">No admin actions recorded for this account yet.</div>}</div>
-      {profile.role==='CUSTOMER'&&<section className="customer-records"><h3>Customer activity</h3><div className="customer-record-grid"><div><b>Booking history</b><span>Booking records are not connected to the admin API yet.</span></div><div><b>Complaint history</b><span>Authorized complaint records are not connected to the admin API yet.</span></div><div><b>Suspicious activity review</b><span>Review account changes above. Automated risk signals are not available.</span></div></div></section>}
-      {profile.role==='PROVIDER'&&<section className="customer-records"><h3>Provider review</h3><div className="customer-record-grid"><div><b>Service categories</b><span>Provider category assignments are not stored in the current API.</span></div><div><b>Service areas</b><span>Provider coverage data is not connected to the current API.</span></div><div><b>Performance & complaints</b><span>Booking metrics and provider complaint records are not available yet.</span></div></div></section>}
+      {profile.role==='CUSTOMER'&&<section className="customer-records"><h3>Customer activity</h3>
+        {insightsLoading?<div className="history-loading"><span className="spinner"/>Loading customer records…</div>:insightsError?<div className="history-error">{insightsError}</div>:insights?<>
+          <div className="insight-kpi-row">
+            <div><span>Bookings</span><b>{insights.bookingStats.total}</b><small>{insights.bookingStats.completed} completed · {insights.bookingStats.cancelled} cancelled</small></div>
+            <div><span>Total spend</span><b>৳{Number(insights.bookingStats.totalValue||0).toLocaleString('en-BD')}</b><small>{insights.bookingStats.active} active · {insights.bookingStats.disputed} disputed</small></div>
+            <div><span>Complaints</span><b>{insights.complaintStats.total}</b><small>{insights.complaintStats.open} open · {insights.complaintStats.resolved} resolved</small></div>
+          </div>
+          <div className="insight-block"><b>Suspicious activity review</b>
+            {insights.suspiciousSignals.length?<ul className="insight-signal-list">{insights.suspiciousSignals.map((signal,idx)=><li key={idx}>{signal}</li>)}</ul>:<span className="insight-clean">No risk signals detected from bookings, disputes or audit logs.</span>}
+          </div>
+          <div className="insight-block"><b>Booking history</b>
+            {insights.recentBookings.length?<div className="insight-list">{insights.recentBookings.map(b=><div className="insight-row" key={b.id}><div><strong>{b.serviceName}</strong><small>{b.reference}{b.scheduledAt?` · ${formatDate(b.scheduledAt)}`:''}</small></div><div className="insight-row-end"><span className="insight-badge">{readableStatus(b.status)}</span>{b.value!==null&&<b>৳{Number(b.value).toLocaleString('en-BD')}</b>}</div></div>)}</div>:<span className="insight-empty">No bookings recorded for this customer yet.</span>}
+          </div>
+          <div className="insight-block"><b>Authorized complaint history</b>
+            {insights.recentComplaints.length?<div className="insight-list">{insights.recentComplaints.map(c=><div className="insight-row" key={c.id}><div><strong>{c.reference} · {readableStatus(c.category)}</strong><small>{c.description}</small></div><span className={`insight-badge ${c.status==='OPEN'||c.status==='UNDER_REVIEW'?'warn':''}`}>{readableStatus(c.status)}</span></div>)}</div>:<span className="insight-empty">No complaints or disputes recorded for this customer.</span>}
+          </div>
+        </>:null}
+      </section>}
+      {profile.role==='PROVIDER'&&<section className="customer-records"><h3>Provider review</h3>
+        {insightsLoading?<div className="history-loading"><span className="spinner"/>Loading provider records…</div>:insightsError?<div className="history-error">{insightsError}</div>:insights?<>
+          <div className="insight-kpi-row">
+            <div><span>Completed jobs</span><b>{insights.providerPerformance?.completedJobs??0}</b><small>{insights.providerPerformance?.totalJobs??0} total · {insights.providerPerformance?.cancelledJobs??0} cancelled</small></div>
+            <div><span>Customer rating</span><b>{insights.providerPerformance?.averageRating!=null?`${insights.providerPerformance.averageRating} / 5`:'—'}</b><small>{insights.providerPerformance?.reviewCount??0} published reviews</small></div>
+            <div><span>Complaints</span><b>{insights.complaintStats.total}</b><small>{insights.complaintStats.open} open · {insights.complaintStats.resolved} resolved</small></div>
+          </div>
+          <div className="customer-record-grid">
+            <div><b>Service categories</b>{insights.serviceCategories.length?<div className="insight-chips">{insights.serviceCategories.map(cat=><span className="insight-chip" key={cat}>{cat}</span>)}</div>:<span>No approved categories assigned yet.</span>}</div>
+            <div><b>Service areas</b>{insights.serviceAreas.length?<div className="insight-chips">{insights.serviceAreas.map(area=><span className="insight-chip area" key={area}>{area}</span>)}</div>:<span>No active coverage areas configured yet.</span>}</div>
+          </div>
+          {insights.suspiciousSignals.length>0&&<div className="insight-block"><b>Activity alerts</b><ul className="insight-signal-list">{insights.suspiciousSignals.map((signal,idx)=><li key={idx}>{signal}</li>)}</ul></div>}
+          <div className="insight-block"><b>Recent provider activity</b>
+            {insights.recentBookings.length?<div className="insight-list">{insights.recentBookings.map(b=><div className="insight-row" key={b.id}><div><strong>{b.serviceName}</strong><small>{b.reference}{b.scheduledAt?` · ${formatDate(b.scheduledAt)}`:''}</small></div><div className="insight-row-end"><span className="insight-badge">{readableStatus(b.status)}</span>{b.value!==null&&<b>৳{Number(b.value).toLocaleString('en-BD')}</b>}</div></div>)}</div>:<span className="insight-empty">No booking activity recorded for this provider yet.</span>}
+          </div>
+          <div className="insight-block"><b>Provider complaints</b>
+            {insights.recentComplaints.length?<div className="insight-list">{insights.recentComplaints.map(c=><div className="insight-row" key={c.id}><div><strong>{c.reference} · {readableStatus(c.category)}</strong><small>{c.description}</small></div><span className={`insight-badge ${c.status==='OPEN'||c.status==='UNDER_REVIEW'?'warn':''}`}>{readableStatus(c.status)}</span></div>)}</div>:<span className="insight-empty">No complaints or disputes recorded against this provider.</span>}
+          </div>
+        </>:null}
+      </section>}
       {verificationMode&&<section className="customer-records"><h3>Submitted documents</h3>{documentsError?<p className="history-error">{documentsError}</p>:documents.length?<div className="verification-doc-list">{documents.map(doc=><div className="verification-doc" key={doc.id}><div><b>{doc.documentType.replaceAll('_',' ')}</b><span>{doc.filename} · {doc.contentType}</span></div><button className="row-action" onClick={()=>void previewDocument(doc.id)}>Secure preview <ArrowUpRight size={13}/></button></div>)}</div>:<div className="history-empty">No documents submitted for this provider yet.</div>}</section>}
       <div className="dialog-actions"><button className="button button-quiet" onClick={onClose}>Close</button>{verificationMode&&profile.status!=='DELETED'&&<button className="button button-quiet" onClick={()=>setRequestOpen(open=>!open)}>Request documents</button>}{profile.role!=='ADMIN'&&profile.status!=='DELETED'&&<button className="button button-primary" onClick={onManage}>Manage access</button>}</div>
       {requestOpen&&<section className="customer-records"><label className="dialog-label">Documents and reason<textarea rows={3} maxLength={500} value={requestReason} onChange={event=>setRequestReason(event.target.value)} placeholder="List the missing documents and why they are needed"/></label><div className="dialog-actions"><button className="button button-quiet" onClick={()=>setRequestOpen(false)}>Cancel</button><button className="button button-primary" disabled={requestBusy||!requestReason.trim()} onClick={()=>void requestDocuments()}>{requestBusy?'Sending…':'Send request'}</button></div></section>}

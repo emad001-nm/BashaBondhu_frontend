@@ -24,15 +24,13 @@ export default function ServiceAreaManagementPage() {
   const load = useCallback(async () => {
     setBusy(true); setError('')
     try {
-      const [areas, staff] = await Promise.all([
-        api.get<ServiceAreaDashboard>('/admin/service-areas'),
-        api.get<ServiceAreaOptions>('/admin/service-areas/options'),
-      ])
-      setDashboard(areas.data); setOptions(staff.data)
+      const { data } = await api.get<ServiceAreaDashboard>('/admin/service-areas')
+      setDashboard(data)
     } catch (failure) { setError(messageForError(failure)) }
     finally { setBusy(false) }
   }, [])
   useEffect(() => { void load() }, [load])
+  useEffect(() => { api.get<ServiceAreaOptions>('/admin/service-areas/options').then(({ data }) => setOptions(data)).catch(failure => setError(messageForError(failure))) }, [])
 
   const byId = useMemo(() => new Map((dashboard?.locations ?? []).map(area => [area.locationId, area])), [dashboard])
   const rows = useMemo(() => (dashboard?.locations ?? []).filter(area => {

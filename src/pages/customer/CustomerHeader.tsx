@@ -21,8 +21,8 @@ import {
   Wrench,
   X,
 } from 'lucide-react'
-import { api, prefetchGet, type AdminBooking, type PublicLocation } from '../../api'
-import { initialsOf, type PublicAnnouncement } from './homepageData'
+import { api, prefetchGet, readCachedSync, type AdminBooking, type PublicLocation } from '../../api'
+import { initialsOf, type PublicAnnouncement, type PublicCategory } from './homepageData'
 import { COPY, type SiteLanguage } from './homepageI18n'
 
 export interface HeaderUser {
@@ -58,10 +58,31 @@ export default function CustomerHeader({
   const [notifOpen, setNotifOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [user, setUser] = useState<HeaderUser | null>(null)
+  const [categories, setCategories] = useState<PublicCategory[]>(() => readCachedSync<PublicCategory[]>('/categories') || [])
   const [activeBookings, setActiveBookings] = useState(0)
   const notifRef = useRef<HTMLDivElement | null>(null)
   const profileRef = useRef<HTMLDivElement | null>(null)
   const token = Boolean(sessionStorage.getItem('bb_access_token'))
+
+  useEffect(() => {
+    let live = true
+    const refreshCategories = () => {
+      if (document.visibilityState !== 'visible') return
+      api.get<PublicCategory[]>('/categories').then(({ data }) => {
+        if (live) setCategories(data.filter((category) => !category.parentId || data.some((parent) => parent.id === category.parentId)))
+      }).catch(() => {})
+    }
+    refreshCategories()
+    const timer = window.setInterval(refreshCategories, 30_000)
+    document.addEventListener('visibilitychange', refreshCategories)
+    window.addEventListener('focus', refreshCategories)
+    return () => {
+      live = false
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', refreshCategories)
+      window.removeEventListener('focus', refreshCategories)
+    }
+  }, [])
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
@@ -106,13 +127,31 @@ export default function CustomerHeader({
 
   const path = location.pathname
   const hash = location.hash
-  const activeDivision = divisionId || localStorage.getItem('bb_division_id') || ''
-  const servicesHref = `/services${activeDivision ? `?divisionId=${encodeURIComponent(activeDivision)}` : ''}`
+  const activeDivision = divisionId && divisions?.some((item) => item.id === divisionId)
+    ? divisionId
+    : localStorage.getItem('bb_division_id') || ''
+  const activeDistrict = localStorage.getItem('bb_district_id') || ''
+  const activeLocation = activeDistrict || localStorage.getItem('bb_service_location') || activeDivision
+  const servicesParams = new URLSearchParams()
+  if (activeDivision) servicesParams.set('divisionId', activeDivision)
+  if (activeDistrict) servicesParams.set('districtId', activeDistrict)
+  const servicesHref = `/services${servicesParams.toString() ? `?${servicesParams.toString()}` : ''}`
+  const providersHref = `/providers${activeLocation ? `?locationId=${encodeURIComponent(activeLocation)}` : ''}`
+  const parentCategories = categories.filter((category) => !category.parentId)
+  const subcategoriesFor = (parentId: string) => categories.filter((category) => category.parentId === parentId)
+  const categoryHref = (parentSlug: string, subcategorySlug?: string) => {
+    const params = new URLSearchParams()
+    if (activeDivision) params.set('divisionId', activeDivision)
+    if (activeDistrict) params.set('districtId', activeDistrict)
+    params.set('category', parentSlug)
+    if (subcategorySlug) params.set('subcategory', subcategorySlug)
+    return `/services?${params.toString()}`
+  }
   const notifCount = announcements.length + (activeBookings > 0 ? 1 : 0)
 
   function prefetchServices() {
     prefetchGet('/services/catalog', {
-      ...(activeDivision ? { locationId: activeDivision } : {}),
+      ...(activeLocation ? { locationId: activeLocation } : {}),
       availableOnly: false,
       sort: 'POPULARITY',
       page: 0,
@@ -123,7 +162,7 @@ export default function CustomerHeader({
 
   function prefetchProviders() {
     prefetchGet('/providers/search', {
-      ...(activeDivision ? { locationId: activeDivision } : {}),
+      ...(activeLocation ? { locationId: activeLocation } : {}),
       availableOnly: false,
       verifiedOnly: true,
       page: 0,
@@ -170,7 +209,7 @@ export default function CustomerHeader({
                   <MapPin size={14} />
                   <select
                     aria-label={t.nav.chooseLocation}
-                    value={divisionId || ''}
+                    value={activeDivision}
                     onChange={(e) => onChangeDivision(e.target.value)}
                   >
                     <option value="">{t.nav.allLocations}</option>
@@ -287,17 +326,25 @@ export default function CustomerHeader({
           <div className="bb-header-inner bb-header-sub-inner">
             <nav className="bb-subnav" aria-label="Main navigation">
               <Link to="/" className={path === '/' && !hash ? 'is-current' : ''} onMouseEnter={prefetchHome} onFocus={prefetchHome}>{t.nav.home}</Link>
-              <Link
-                to={servicesHref}
-                className={path.startsWith('/services') ? 'is-current' : ''}
-                onMouseEnter={prefetchServices}
-                onFocus={prefetchServices}
-              >
-                {t.nav.services}
-              </Link>
+              <div className={`bb-nav-catalog${path.startsWith('/services') ? ' is-current' : ''}`} onMouseEnter={prefetchServices} onFocus={prefetchServices}>
+                <Link to={servicesHref} className={path.startsWith('/services') ? 'is-current' : ''} aria-haspopup="true">
+                  {t.nav.services}<ChevronDown size={13} aria-hidden="true" />
+                </Link>
+                <div className="bb-nav-catalog-menu" role="region" aria-label="Browse service categories">
+                  <header><strong>{lang === 'bn' ? 'সেবা ক্যাটাগরি দেখুন' : 'Browse service categories'}</strong><span>{parentCategories.length} {lang === 'bn' ? 'ক্যাটাগরি' : 'categories'}</span></header>
+                  {parentCategories.length ? <div className="bb-nav-catalog-grid">{parentCategories.map((parent) => {
+                    const children = subcategoriesFor(parent.id)
+                    return <section key={parent.id} className="bb-nav-catalog-group">
+                      <Link className="bb-nav-catalog-parent" to={categoryHref(parent.slug)}>{parent.name}<ArrowRight size={12} /></Link>
+                      {children.length ? <ul>{children.map((child) => <li key={child.id}><Link to={categoryHref(parent.slug, child.slug)}>{child.name}</Link></li>)}</ul> : <small>{lang === 'bn' ? 'সাব-ক্যাটাগরি নেই' : 'No subcategories yet'}</small>}
+                    </section>
+                  })}</div> : <p className="bb-nav-catalog-empty">{lang === 'bn' ? 'ক্যাটাগরি লোড হচ্ছে…' : 'Loading categories…'}</p>}
+                  <Link className="bb-nav-catalog-all" to={servicesHref}>{lang === 'bn' ? 'সব সেবা দেখুন' : 'View all services'}<ArrowRight size={13} /></Link>
+                </div>
+              </div>
               <a href="/#how-it-works" className={hash === '#how-it-works' ? 'is-current' : ''}>{t.nav.howItWorks}</a>
               <Link
-                to="/providers"
+                to={providersHref}
                 className={path.startsWith('/providers') ? 'is-current' : ''}
                 onMouseEnter={prefetchProviders}
                 onFocus={prefetchProviders}
@@ -366,9 +413,9 @@ export default function CustomerHeader({
 
             <nav className="bb-drawer-nav">
               <Link to="/" onClick={() => setMenuOpen(false)}><House size={16} />{t.nav.home}</Link>
-              <Link to={servicesHref} onClick={() => setMenuOpen(false)}><Wrench size={16} />{t.nav.services}</Link>
+              <details className="bb-drawer-catalog"><summary><Wrench size={16} />{t.nav.services}<ChevronDown size={13} /></summary><div><Link to={servicesHref} onClick={() => setMenuOpen(false)}>{lang === 'bn' ? 'সব সেবা' : 'All services'}</Link>{parentCategories.map((parent) => <section key={parent.id}><Link className="bb-drawer-category" to={categoryHref(parent.slug)} onClick={() => setMenuOpen(false)}>{parent.name}</Link>{subcategoriesFor(parent.id).map((child) => <Link key={child.id} to={categoryHref(parent.slug, child.slug)} onClick={() => setMenuOpen(false)}>{child.name}</Link>)}</section>)}</div></details>
               <a href="/#how-it-works" onClick={() => setMenuOpen(false)}><CalendarDays size={16} />{t.nav.howItWorks}</a>
-              <Link to="/providers" onClick={() => setMenuOpen(false)}><UsersRound size={16} />{t.nav.professionals}</Link>
+              <Link to={providersHref} onClick={() => setMenuOpen(false)}><UsersRound size={16} />{t.nav.professionals}</Link>
               <a href="/#become-provider" onClick={() => setMenuOpen(false)}><Briefcase size={16} />{t.nav.becomeProvider}</a>
               <a href="/#why-us" onClick={() => setMenuOpen(false)}><Info size={16} />{t.nav.about}</a>
               <a href="/#contact" onClick={() => setMenuOpen(false)}><Headphones size={16} />{t.nav.contact}</a>
@@ -378,7 +425,7 @@ export default function CustomerHeader({
               {divisions && onChangeDivision && (
                 <label className="bb-drawer-loc">
                   <MapPin size={14} />
-                  <select value={divisionId || ''} onChange={(e) => onChangeDivision(e.target.value)} aria-label={t.nav.chooseLocation}>
+                  <select value={activeDivision} onChange={(e) => onChangeDivision(e.target.value)} aria-label={t.nav.chooseLocation}>
                     <option value="">{t.nav.allLocations}</option>
                     {divisions.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                   </select>
@@ -407,7 +454,7 @@ export default function CustomerHeader({
       <nav className="bb-bottom-nav" aria-label="Quick navigation">
         <Link to="/" className={path === '/' ? 'is-active' : ''}><House size={18} /><span>{t.mobileNav.home}</span></Link>
         <Link to={servicesHref} className={path.startsWith('/services') ? 'is-active' : ''}><Search size={18} /><span>{t.mobileNav.services}</span></Link>
-        <Link to="/providers" className={path.startsWith('/providers') ? 'is-active' : ''}><UsersRound size={18} /><span>{t.mobileNav.providers}</span></Link>
+        <Link to={providersHref} className={path.startsWith('/providers') ? 'is-active' : ''}><UsersRound size={18} /><span>{t.mobileNav.providers}</span></Link>
         {user ? (
           <Link to={dashboardPath(user.role)}><UserRound size={18} /><span>{t.mobileNav.account}</span></Link>
         ) : (

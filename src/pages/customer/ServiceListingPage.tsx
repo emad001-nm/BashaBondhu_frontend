@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   BadgeCheck,
@@ -16,7 +16,7 @@ import CustomerAuthModal from './CustomerAuthModal'
 import CustomerHeader from './CustomerHeader'
 import CustomerFooter from './CustomerFooter'
 import bannerHouseImg from '../../assets/promo-house.webp'
-import { cloudinaryUrl, formatMoney, resolveCategoryIcon, type HomepageMeta, type PublicCategory } from './homepageData'
+import { cloudinaryUrl, formatMoney, type HomepageMeta, type PublicCategory } from './homepageData'
 import type { SiteLanguage } from './homepageI18n'
 import './service-listing.css'
 
@@ -44,11 +44,8 @@ interface CatalogItem {
   bookable: boolean
 }
 
-const PRICE_PRESETS = [
-  { id: '0-500', min: '0', max: '500', labelEn: '৳0 – ৳500', labelBn: '৳০ – ৳৫০০' },
-  { id: '501-1000', min: '501', max: '1000', labelEn: '৳501 – ৳1000', labelBn: '৳৫০১ – ৳১০০০' },
-  { id: '1001+', min: '1001', max: '', labelEn: '৳1001+', labelBn: '৳১০০১+' },
-]
+const PRICE_SLIDER_MAX = 14_000
+const PRICE_SLIDER_STEP = 100
 
 const RATING_PRESETS = [
   { value: '5', labelEn: '5★ & above', labelBn: '৫★ ও উপরে' },
@@ -86,6 +83,9 @@ export default function ServiceListingPage() {
   const [availableOnly, setAvailableOnly] = useState(() => params.get('availableOnly') === 'true')
   const [minPrice, setMinPrice] = useState(() => params.get('minPrice') || '')
   const [maxPrice, setMaxPrice] = useState(() => params.get('maxPrice') || '')
+  const [priceDraftMin, setPriceDraftMin] = useState(() => Number(params.get('minPrice') || 0))
+  const [priceDraftMax, setPriceDraftMax] = useState(() => Number(params.get('maxPrice') || PRICE_SLIDER_MAX))
+  const priceDraftInitialized = useRef(false)
   const [minRating, setMinRating] = useState(() => params.get('minRating') || '')
   const [sort, setSort] = useState<CatalogSort>(() => (params.get('sort') as CatalogSort) || 'POPULARITY')
   const [page, setPage] = useState(0)
@@ -94,6 +94,54 @@ export default function ServiceListingPage() {
   const [divisions, setDivisions] = useState<PublicLocation[]>(() => readCachedSync<PublicLocation[]>('/locations', { level: 'DIVISION' }) || [])
   const [districts, setDistricts] = useState<PublicLocation[]>([])
   const [meta, setMeta] = useState<HomepageMeta | null>(() => readCachedSync<HomepageMeta>('/public/homepage-meta'))
+
+  // Header catalogue links can change only the query string while this page
+  // remains mounted. Rehydrate every filter from the URL so mouse clicks on a
+  // category or subcategory actually update the listing.
+  useEffect(() => {
+    const nextQuery = params.get('q') || ''
+    const nextCategory = params.get('category') || ''
+    const nextSubcategory = params.get('subcategory') || ''
+    const nextDivisionId = params.get('divisionId') || ''
+    const nextDistrictId = params.get('districtId') || ''
+    const nextAvailableOnly = params.get('availableOnly') === 'true'
+    const nextMinPrice = params.get('minPrice') || ''
+    const nextMaxPrice = params.get('maxPrice') || ''
+    const nextMinRating = params.get('minRating') || ''
+    const nextSort = (params.get('sort') as CatalogSort) || 'POPULARITY'
+
+    setQuery(current => current === nextQuery ? current : nextQuery)
+    setDebouncedQuery(current => current === nextQuery ? current : nextQuery)
+    setCategory(current => current === nextCategory ? current : nextCategory)
+    setSubcategory(current => current === nextSubcategory ? current : nextSubcategory)
+    setDivisionId(current => current === nextDivisionId ? current : nextDivisionId)
+    setDistrictId(current => current === nextDistrictId ? current : nextDistrictId)
+    setAvailableOnly(current => current === nextAvailableOnly ? current : nextAvailableOnly)
+    setMinPrice(current => current === nextMinPrice ? current : nextMinPrice)
+    setMaxPrice(current => current === nextMaxPrice ? current : nextMaxPrice)
+    setMinRating(current => current === nextMinRating ? current : nextMinRating)
+    setSort(current => current === nextSort ? current : nextSort)
+    setPage(0)
+  }, [params])
+
+  useEffect(() => {
+    setPriceDraftMin(Math.min(PRICE_SLIDER_MAX, Math.max(0, minPrice === '' ? 0 : Number(minPrice) || 0)))
+    setPriceDraftMax(Math.min(PRICE_SLIDER_MAX, Math.max(0, maxPrice === '' ? PRICE_SLIDER_MAX : Number(maxPrice) || 0)))
+  }, [minPrice, maxPrice])
+
+  useEffect(() => {
+    if (!priceDraftInitialized.current) {
+      priceDraftInitialized.current = true
+      return
+    }
+    const timeout = window.setTimeout(() => {
+      setMinPrice(priceDraftMin > 0 ? String(priceDraftMin) : '')
+      setMaxPrice(priceDraftMax < PRICE_SLIDER_MAX ? String(priceDraftMax) : '')
+      setPage(0)
+    }, 350)
+    return () => window.clearTimeout(timeout)
+  }, [priceDraftMin, priceDraftMax])
+
   const initialCatalogParams = {
     ...(debouncedQuery ? { q: debouncedQuery } : {}),
     ...(category ? { category } : {}),
@@ -138,7 +186,9 @@ export default function ServiceListingPage() {
     if (divisionId) {
       localStorage.setItem('bb_division_id', divisionId)
       localStorage.setItem('bb_service_location', districtId || divisionId)
-    }
+    } else localStorage.removeItem('bb_service_location')
+    if (districtId) localStorage.setItem('bb_district_id', districtId)
+    else localStorage.removeItem('bb_district_id')
   }, [divisionId, districtId])
 
   useEffect(() => {
@@ -158,6 +208,35 @@ export default function ServiceListingPage() {
     () => (selectedParent ? allCategories.filter((c) => c.parentId === selectedParent.id) : []),
     [allCategories, selectedParent],
   )
+
+  useEffect(() => {
+    if (!allCategories.length) return
+    const categoryRecord = allCategories.find((item) => item.slug === category)
+    if (category && !categoryRecord) {
+      setCategory('')
+      setSubcategory('')
+      setPage(0)
+      return
+    }
+    if (categoryRecord?.parentId) {
+      const owner = parentCategories.find((item) => item.id === categoryRecord.parentId)
+      if (owner) {
+        setCategory(owner.slug)
+        if (!subcategory) setSubcategory(categoryRecord.slug)
+        return
+      }
+    }
+    if (!subcategory) return
+    const selectedSubcategory = allCategories.find((item) => item.slug === subcategory && item.parentId)
+    if (!selectedSubcategory) {
+      setSubcategory('')
+      return
+    }
+    const owner = parentCategories.find((item) => item.id === selectedSubcategory.parentId)
+    if (!owner) setSubcategory('')
+    else if (!category) setCategory(owner.slug)
+    else if (category !== owner.slug) setSubcategory('')
+  }, [allCategories, parentCategories, category, subcategory])
 
   useEffect(() => {
     const next = new URLSearchParams()
@@ -233,14 +312,9 @@ export default function ServiceListingPage() {
     setSort('POPULARITY'); setPage(0)
   }
 
-  function togglePricePreset(min: string, max: string) {
-    if (minPrice === min && maxPrice === max) {
-      setMinPrice('')
-      setMaxPrice('')
-    } else {
-      setMinPrice(min)
-      setMaxPrice(max)
-    }
+  function applyPriceRange() {
+    setMinPrice(priceDraftMin > 0 ? String(priceDraftMin) : '')
+    setMaxPrice(priceDraftMax < PRICE_SLIDER_MAX ? String(priceDraftMax) : '')
     setPage(0)
   }
 
@@ -402,20 +476,49 @@ export default function ServiceListingPage() {
 
               <fieldset className="sl-group">
                 <legend>{bn ? 'মূল্যের সীমা' : 'Price Range'}</legend>
-                <div className="sl-check-list">
-                  {PRICE_PRESETS.map((preset) => {
-                    const checked = minPrice === preset.min && maxPrice === preset.max
-                    return (
-                      <label key={preset.id} className="sl-check">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => togglePricePreset(preset.min, preset.max)}
-                        />
-                        <span>{bn ? preset.labelBn : preset.labelEn}</span>
-                      </label>
-                    )
-                  })}
+                <div className="sl-price-range" aria-label={bn ? 'মূল্যের সীমা বাছাই করুন' : 'Choose a price range'}>
+                  <div className="sl-price-range-values" aria-live="polite">
+                    <span>৳{formatMoney(priceDraftMin, lang)}</span>
+                    <span>৳{formatMoney(priceDraftMax, lang)}</span>
+                  </div>
+                  <div className="sl-range-control" onPointerUp={applyPriceRange} onPointerDown={event => {
+                    const target = event.target
+                    if (!(target instanceof HTMLElement) || !target.closest('.sl-range-track')) return
+                    const bounds = event.currentTarget.getBoundingClientRect()
+                    const ratio = Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width))
+                    const value = Math.round((ratio * PRICE_SLIDER_MAX) / PRICE_SLIDER_STEP) * PRICE_SLIDER_STEP
+                    if (Math.abs(value - priceDraftMin) <= Math.abs(value - priceDraftMax)) {
+                      setPriceDraftMin(Math.min(value, priceDraftMax - PRICE_SLIDER_STEP))
+                    } else {
+                      setPriceDraftMax(Math.max(value, priceDraftMin + PRICE_SLIDER_STEP))
+                    }
+                  }}>
+                    <div className="sl-range-track"><span style={{ left: `${(priceDraftMin / PRICE_SLIDER_MAX) * 100}%`, right: `${100 - (priceDraftMax / PRICE_SLIDER_MAX) * 100}%` }}/></div>
+                    <input
+                      aria-label={bn ? 'সর্বনিম্ন মূল্য' : 'Minimum price'}
+                      type="range"
+                      min="0"
+                      max={PRICE_SLIDER_MAX}
+                      step={PRICE_SLIDER_STEP}
+                      value={priceDraftMin}
+                      onChange={event => setPriceDraftMin(Math.min(Number(event.target.value), priceDraftMax - PRICE_SLIDER_STEP))}
+                      onPointerUp={applyPriceRange}
+                      onKeyUp={applyPriceRange}
+                      onBlur={applyPriceRange}
+                    />
+                    <input
+                      aria-label={bn ? 'সর্বোচ্চ মূল্য' : 'Maximum price'}
+                      type="range"
+                      min="0"
+                      max={PRICE_SLIDER_MAX}
+                      step={PRICE_SLIDER_STEP}
+                      value={priceDraftMax}
+                      onChange={event => setPriceDraftMax(Math.max(Number(event.target.value), priceDraftMin + PRICE_SLIDER_STEP))}
+                      onPointerUp={applyPriceRange}
+                      onKeyUp={applyPriceRange}
+                      onBlur={applyPriceRange}
+                    />
+                  </div>
                 </div>
               </fieldset>
 
@@ -495,7 +598,6 @@ export default function ServiceListingPage() {
                 <>
                   <div className="sl-grid">
                     {items.map((item) => {
-                      const Icon = resolveCategoryIcon(item.categorySlug, item.iconKey)
                       const avail = availBadge(item)
                       const durationLabel = formatDuration(item.estimatedMinutes, bn)
                       const priceText =
@@ -510,24 +612,15 @@ export default function ServiceListingPage() {
                                 : `৳${formatMoney(item.startingPrice, lang)}+`
 
                       return (
-                        <article key={item.id} className="sl-card">
-                          <Link
+                        <article key={item.id} className={`sl-card${item.imageUrl?.startsWith('https://') ? ' has-image' : ''}`}>
+                          {item.imageUrl?.startsWith('https://') && <Link
                             to={`/services/${item.id}${effectiveLocationId ? `?locationId=${encodeURIComponent(effectiveLocationId)}` : ''}`}
                             className="sl-media"
                             aria-label={item.name}
                             onMouseEnter={() => prefetchGet(`/services/${item.id}/details`, effectiveLocationId ? { locationId: effectiveLocationId } : undefined, 120_000)}
                           >
-                            {item.imageUrl?.startsWith('https://') ? (
-                              <img src={cloudinaryUrl(item.imageUrl, { width: 640, height: 380, crop: 'fill' })} alt={item.name} loading="lazy" decoding="async" />
-                            ) : (
-                              <div className="sl-icon-tile">
-                                <span className="sl-icon-tile-circle">
-                                  <Icon size={28} strokeWidth={1.8} />
-                                </span>
-                                <span>{item.categoryName}</span>
-                              </div>
-                            )}
-                          </Link>
+                            <img src={cloudinaryUrl(item.imageUrl, { width: 640, height: 380, crop: 'fill' })} alt={item.name} loading="lazy" decoding="async" />
+                          </Link>}
 
                           <div className="sl-body">
                             <h2>{item.name}</h2>
@@ -543,7 +636,7 @@ export default function ServiceListingPage() {
                                     <small>({item.reviewCount})</small>
                                   </>
                                 ) : (
-                                  <small>{item.categoryName}</small>
+                                  <small>{bn ? 'নতুন সেবা' : 'New service'}</small>
                                 )}
                               </span>
 
@@ -559,7 +652,7 @@ export default function ServiceListingPage() {
                                     {item.warrantyDurationDays ? `${item.warrantyDurationDays}d warranty` : 'Warranty'}
                                   </>
                                 ) : (
-                                  item.categoryName
+                                  bn ? 'সময় পরিবর্তনশীল' : 'Time varies'
                                 )}
                               </span>
 

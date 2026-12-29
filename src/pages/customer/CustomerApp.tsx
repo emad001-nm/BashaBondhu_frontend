@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowRight, BadgeCheck, Bell, CalendarDays, Camera, ChevronDown, Clock3, House, LogOut, MapPin, Search, Settings, UserRound, UsersRound, Wrench, X, Menu, Heart, FileText, CreditCard, Star, BellRing, MessageSquareWarning, LifeBuoy, UserCog, LockKeyhole, MapPinned, LayoutDashboard, Shield } from 'lucide-react'
-import { api, cachedGet, messageForError, readFreshLoginUser, type Page, type PublicLocation, type LocationLevel, type BookingStatus, type AdminBooking, type BookingStatusHistory } from '../../api'
+import { api, cachedGet, messageForError, readFreshLoginUser, type Page, type PublicLocation, type LocationLevel, type BookingStatus, type AdminBooking, type BookingStatusHistory, type ServiceCategory } from '../../api'
 import { DashboardAppearancePanel, useDashboardPreferences } from '../../DashboardAppearance'
 
 type Customer = { id: string; fullName: string; email: string; phone?:string|null; photoUrl?:string|null; role: string; emailVerified: boolean }
@@ -61,12 +61,20 @@ function CustomerWorkspace({ user, onUserUpdate, onLogout }: { user: Customer; o
   const [query, setQuery] = useState('')
   const [headerSearchOpen,setHeaderSearchOpen] = useState(false)
   const [services, setServices] = useState<Service[]>([])
+  const [serviceCategories, setServiceCategories] = useState<ServiceCategory[]>([])
   const [servicesLoading, setServicesLoading] = useState(true)
   const [serviceError, setServiceError] = useState('')
   const [serviceLocation, setServiceLocation] = useState(() => localStorage.getItem('bb_service_location') || '')
   function updateServiceLocation(value: string) { setServiceLocation(value); if (value) localStorage.setItem('bb_service_location', value); else localStorage.removeItem('bb_service_location') }
   const active = location.pathname === '/customer' ? 'overview' : location.pathname.split('/')[2] ?? 'overview'
   const activeItem = customerNavItems.find(item => item.key === active) ?? customerNavItems[0]
+  useEffect(() => {
+    let current = true
+    cachedGet<ServiceCategory[]>('/categories', undefined, 5 * 60_000)
+      .then(({ data }) => { if (current) setServiceCategories(data) })
+      .catch(() => { if (current) setServiceCategories([]) })
+    return () => { current = false }
+  }, [])
   useEffect(() => {
     if (active !== 'services') return
     let current = true
@@ -78,11 +86,11 @@ function CustomerWorkspace({ user, onUserUpdate, onLogout }: { user: Customer; o
       .finally(() => { if (current) setServicesLoading(false) })
     return () => { current = false }
   }, [serviceLocation, active])
-  const categories = useMemo(() => [...new Set(services.map(service => service.categorySlug))].sort(), [services])
+  const categoryNameBySlug = useMemo(() => new Map(serviceCategories.map(category => [category.slug, category.name])), [serviceCategories])
   const filteredServices = useMemo(() => {
     const normalized = query.trim().toLowerCase()
-    return normalized ? services.filter(service => `${service.name} ${service.categorySlug} ${service.description}`.toLowerCase().includes(normalized)) : services
-  }, [services, query])
+    return normalized ? services.filter(service => `${service.name} ${categoryNameBySlug.get(service.categorySlug) || service.categorySlug} ${service.description}`.toLowerCase().includes(normalized)) : services
+  }, [services, query, categoryNameBySlug])
   function submitHeaderSearch(event:FormEvent<HTMLFormElement>){event.preventDefault();setHeaderSearchOpen(false);navigate('/customer/services')}
   return <div className="customer-app">
     {menuOpen&&<button className="customer-mobile-scrim" aria-label="Close navigation" onClick={()=>setMenuOpen(false)}/>}
@@ -90,7 +98,7 @@ function CustomerWorkspace({ user, onUserUpdate, onLogout }: { user: Customer; o
     <div className="customer-main"><header className="customer-topbar"><button className="customer-mobile-toggle" aria-label={menuOpen?'Close navigation':'Open navigation'} aria-expanded={menuOpen} onClick={()=>setMenuOpen(value=>!value)}>{menuOpen?<X size={19}/>:<Menu size={19}/>}</button><div className="customer-breadcrumb"><span>My home</span><span>/</span><b>{activeItem.label}</b></div><div className="customer-top-actions"><button className="customer-header-icon" aria-label="Search services" aria-expanded={headerSearchOpen} onClick={()=>{setAccountOpen(false);setHeaderSearchOpen(open=>!open)}}><Search size={17}/></button><Link className="customer-header-icon" aria-label="Notifications" to="/customer/notifications"><Bell size={17}/></Link><button className="customer-appearance-trigger" aria-label="Appearance settings" onClick={()=>setSettingsOpen(true)}><Settings size={17}/></button><span className="customer-top-separator"/><div className="account-menu-wrap"><button className="customer-account customer-account-button user-menu-button" aria-label="Open account menu" aria-expanded={accountOpen} onClick={()=>{setHeaderSearchOpen(false);setAccountOpen(open=>!open)}}><span className="customer-avatar">{user.photoUrl?<img src={user.photoUrl} alt=""/>:initials(user.fullName)}</span><span><b>{user.fullName}</b><small>Customer</small></span><ChevronDown size={14}/></button>{accountOpen&&<><button className="account-menu-dismiss" aria-label="Close account menu" onClick={()=>setAccountOpen(false)}/><div className="account-dropdown"><div className="account-dropdown-identity"><span>Signed in as</span><b>{user.email}</b></div><Link to="/customer/profile" onClick={()=>setAccountOpen(false)}><UserRound size={17}/>Profile</Link><Link to="/customer/security" onClick={()=>setAccountOpen(false)}><Settings size={17}/>Security settings</Link><button className="account-signout" onClick={onLogout}><LogOut size={17}/>Sign out</button></div></>}</div>{headerSearchOpen&&<form className="customer-header-search-popover" onSubmit={submitHeaderSearch}><Search size={15}/><input autoFocus aria-label="Search services" value={query} onChange={event=>setQuery(event.target.value)} placeholder="Search services"/><button type="submit">Search</button></form>}</div></header>
       <main className="customer-content"><Routes>
         <Route index element={<CustomerOverview user={user}/>}/>
-        <Route path="services" element={<CustomerServices services={filteredServices} categories={categories} query={query} setQuery={setQuery} loading={servicesLoading} error={serviceError} serviceLocation={serviceLocation} setServiceLocation={updateServiceLocation}/>}/>
+        <Route path="services" element={<CustomerServices services={filteredServices} categories={serviceCategories} query={query} setQuery={setQuery} loading={servicesLoading} error={serviceError} serviceLocation={serviceLocation} setServiceLocation={updateServiceLocation}/>}/>
         <Route path="bookings" element={<CustomerBookings/>}/>
         <Route path="favorites" element={<CustomerFavoritesPage customerId={user.id}/>}/>
         <Route path="quotations" element={<CustomerQuotationsPage/>}/>
@@ -137,14 +145,16 @@ function CustomerOverview({ user }: { user: Customer }) {
   </section>
 }
 
-function CustomerServices({services,categories,query,setQuery,loading,error,serviceLocation,setServiceLocation}:{services:Service[];categories:string[];query:string;setQuery:(value:string)=>void;loading:boolean;error:string;serviceLocation:string;setServiceLocation:(value:string)=>void}){
+function CustomerServices({services,categories,query,setQuery,loading,error,serviceLocation,setServiceLocation}:{services:Service[];categories:ServiceCategory[];query:string;setQuery:(value:string)=>void;loading:boolean;error:string;serviceLocation:string;setServiceLocation:(value:string)=>void}){
   const [category,setCategory]=useState('')
   const [bookingService,setBookingService]=useState<Service|null>(null)
   const [bookingError,setBookingError]=useState('')
   const [saving,setSaving]=useState(false)
-  const visible=category?services.filter(service=>service.categorySlug===category):services
+  const selectedCategory=categories.find(item=>item.slug===category)
+  const visibleSlugs=selectedCategory&&!selectedCategory.parentId?new Set([selectedCategory.slug,...categories.filter(item=>item.parentId===selectedCategory.id).map(item=>item.slug)]):new Set(category?[category]:[])
+  const visible=category?services.filter(service=>visibleSlugs.has(service.categorySlug)):services
   async function createBooking(event:FormEvent<HTMLFormElement>){event.preventDefault();if(!bookingService||!serviceLocation)return;setSaving(true);setBookingError('');const form=new FormData(event.currentTarget);try{await api.post('/bookings',{serviceId:bookingService.id,locationId:serviceLocation,serviceAddress:String(form.get('serviceAddress')||'').trim(),scheduledAt:new Date(String(form.get('scheduledAt'))).toISOString()});setBookingService(null);window.location.assign('/customer/bookings')}catch(failure){setBookingError(messageForError(failure))}finally{setSaving(false)}}
-  return <><section className="customer-welcome"><div><span className="eyebrow">SERVICE CATALOGUE</span><h1>Find a service.</h1><p>Browse services that can be booked in your area.</p></div></section><section className="customer-catalogue-card"><LocationPicker value={serviceLocation} onChange={setServiceLocation}/><div className="customer-catalogue-toolbar"><label className="customer-service-search"><Search size={16}/><input value={query} onChange={event=>setQuery(event.target.value)} placeholder="Search a service or category" aria-label="Search services"/></label><label className="customer-category-select"><span className="sr-only">Filter by category</span><select value={category} onChange={event=>setCategory(event.target.value)}><option value="">All categories</option>{categories.map(item=><option key={item} value={item}>{readable(item)}</option>)}</select></label></div>{!serviceLocation?<div className="customer-catalogue-empty"><MapPin size={19}/><b>Select your area first</b><span>Service results are filtered by actual coverage.</span></div>:error?<div className="customer-catalogue-empty">{error}</div>:loading?<CustomerServiceLoading/>:visible.length?<div className="customer-service-grid catalogue-grid">{visible.map(service=><ServiceCard key={service.id} service={service} onBook={()=>{setBookingError('');setBookingService(service)}}/>)}</div>:<div className="customer-catalogue-empty"><Search size={19}/><b>No services are available in this area</b><span>Try another location.</span></div>}</section>{bookingService&&<div className="modal-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)setBookingService(null)}}><section className="status-dialog customer-booking-create" role="dialog" aria-modal="true" aria-labelledby="customer-booking-title"><div className="dialog-top"><span className="dialog-icon"><CalendarDays size={17}/></span><button className="icon-button" aria-label="Close" onClick={()=>setBookingService(null)}><X size={17}/></button></div><h2 id="customer-booking-title">Request {bookingService.name}</h2><p>Choose a time and enter the full address for the selected area.</p>{bookingError&&<div className="booking-dialog-error" role="alert">{bookingError}</div>}<form className="location-editor-form" onSubmit={createBooking}><label className="dialog-label">Service address<textarea name="serviceAddress" required minLength={5} maxLength={500} rows={3} placeholder="House, road, area and any directions"/></label><label className="dialog-label">Preferred visit time<input name="scheduledAt" type="datetime-local" required min={new Date(Date.now()+60000).toISOString().slice(0,16)}/></label><div className="dialog-actions"><button type="button" className="button button-quiet" onClick={()=>setBookingService(null)}>Cancel</button><button className="button button-primary" disabled={saving}>{saving?'Sending request…':'Send booking request'}</button></div></form></section></div>}</>
+  return <><section className="customer-welcome"><div><span className="eyebrow">SERVICE CATALOGUE</span><h1>Find a service.</h1><p>Browse services that can be booked in your area.</p></div></section><section className="customer-catalogue-card"><LocationPicker value={serviceLocation} onChange={setServiceLocation}/><div className="customer-catalogue-toolbar"><label className="customer-service-search"><Search size={16}/><input value={query} onChange={event=>setQuery(event.target.value)} placeholder="Search a service or category" aria-label="Search services"/></label><label className="customer-category-select"><span className="sr-only">Filter by category</span><select value={category} onChange={event=>setCategory(event.target.value)}><option value="">All categories</option>{categories.filter(item=>!item.parentId).map(parent=><optgroup key={parent.id} label={parent.name}><option value={parent.slug}>All {parent.name}</option>{categories.filter(item=>item.parentId===parent.id).map(child=><option key={child.id} value={child.slug}>↳ {child.name}</option>)}</optgroup>)}</select></label></div>{!serviceLocation?<div className="customer-catalogue-empty"><MapPin size={19}/><b>Select your area first</b><span>Service results are filtered by actual coverage.</span></div>:error?<div className="customer-catalogue-empty">{error}</div>:loading?<CustomerServiceLoading/>:visible.length?<div className="customer-service-grid catalogue-grid">{visible.map(service=><ServiceCard key={service.id} service={service} categoryName={categories.find(item=>item.slug===service.categorySlug)?.name} onBook={()=>{setBookingError('');setBookingService(service)}}/>)}</div>:<div className="customer-catalogue-empty"><Search size={19}/><b>No services are available in this area</b><span>Try another location.</span></div>}</section>{bookingService&&<div className="modal-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)setBookingService(null)}}><section className="status-dialog customer-booking-create" role="dialog" aria-modal="true" aria-labelledby="customer-booking-title"><div className="dialog-top"><span className="dialog-icon"><CalendarDays size={17}/></span><button className="icon-button" aria-label="Close" onClick={()=>setBookingService(null)}><X size={17}/></button></div><h2 id="customer-booking-title">Request {bookingService.name}</h2><p>Choose a time and enter the full address for the selected area.</p>{bookingError&&<div className="booking-dialog-error" role="alert">{bookingError}</div>}<form className="location-editor-form" onSubmit={createBooking}><label className="dialog-label">Service address<textarea name="serviceAddress" required minLength={5} maxLength={500} rows={3} placeholder="House, road, area and any directions"/></label><label className="dialog-label">Preferred visit time<input name="scheduledAt" type="datetime-local" required min={new Date(Date.now()+60000).toISOString().slice(0,16)}/></label><div className="dialog-actions"><button type="button" className="button button-quiet" onClick={()=>setBookingService(null)}>Cancel</button><button className="button button-primary" disabled={saving}>{saving?'Sending request…':'Send booking request'}</button></div></form></section></div>}</>
 }
 
 const locationLevels: LocationLevel[] = ['COUNTRY','DIVISION','DISTRICT','UPAZILA_THANA','UNION_WARD','AREA_LOCALITY']
@@ -298,10 +308,10 @@ function CustomerBookings(){
   </section>
 }
 
-function ServiceCard({ service, onBook }: { service: Service; onBook?: () => void }) {
+function ServiceCard({ service, categoryName, onBook }: { service: Service; categoryName?: string; onBook?: () => void }) {
   const hasDetails = Boolean(service.includedTasks?.length || service.excludedTasks?.length || service.requirements?.length || service.warrantyEligible)
   return <article className="customer-service-card">
-    <div className="customer-service-art"><span><Wrench size={20}/></span><small>{readable(service.categorySlug)}</small></div>
+    <div className="customer-service-art"><span><Wrench size={20}/></span><small>{categoryName || readable(service.categorySlug)}</small></div>
     <div className="customer-service-copy">
       <h3>{service.name}</h3><p>{service.description}</p>
       <div className="customer-service-meta"><span>{service.startingPrice == null ? 'Price on request' : `From ৳${Number(service.startingPrice).toLocaleString('en-BD')}`}</span>{service.estimatedMinutes && <span><Clock3 size={12}/>{service.estimatedMinutes} min</span>}</div>
