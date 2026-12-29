@@ -16,7 +16,7 @@ import {
   ThumbsUp,
   UsersRound,
 } from 'lucide-react'
-import { api, cachedGet, prefetchGet, readCachedSync, type Page, type PublicLocation } from '../../api'
+import { cachedGet, prefetchGet, readCachedSync, type Page, type PublicLocation } from '../../api'
 import CustomerAuthModal from './CustomerAuthModal'
 import CustomerHeader from './CustomerHeader'
 import CustomerFooter from './CustomerFooter'
@@ -134,11 +134,11 @@ export default function CustomerLandingPage() {
     let live = true
     const refresh = () => {
       if (document.visibilityState !== 'visible') return
-      api.get<PublicCategory[]>('/categories').then(({ data }) => {
+      cachedGet<PublicCategory[]>('/categories', undefined, 2 * 60_000).then(({ data }) => {
         if (live) { setCategories(data.filter((category) => !category.parentId)); setCategoryError(false) }
       }).catch(() => { if (live) setCategoryError(true) })
     }
-    const timer = window.setInterval(refresh, 30_000)
+    const timer = window.setInterval(refresh, 2 * 60_000)
     window.addEventListener('focus', refresh)
     return () => { live = false; window.clearInterval(timer); window.removeEventListener('focus', refresh) }
   }, [])
