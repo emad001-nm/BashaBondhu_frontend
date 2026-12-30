@@ -87,6 +87,7 @@ export default function ServiceDetailsPage() {
   const [tab, setTab] = useState<DetailTab>('overview')
   const [locationId, setLocationId] = useState(() => params.get('locationId') || localStorage.getItem('bb_division_id') || '')
   const [divisions, setDivisions] = useState<PublicLocation[]>(() => readCachedSync<PublicLocation[]>('/locations', { level: 'DIVISION' }) || [])
+  const [locationPath, setLocationPath] = useState<PublicLocation[]>(() => locationId ? readCachedSync<PublicLocation[]>(`/locations/${locationId}/path`) || [] : [])
   const [meta, setMeta] = useState<HomepageMeta | null>(() => readCachedSync<HomepageMeta>('/public/homepage-meta'))
   const [data, setData] = useState<ServiceDetailsData | null>(() =>
     id ? readCachedSync<ServiceDetailsData>(`/services/${id}/details`, locationId ? { locationId } : undefined) : null,
@@ -109,6 +110,17 @@ export default function ServiceDetailsPage() {
     })
     return () => { live = false }
   }, [])
+
+  useEffect(() => {
+    if (!locationId) { setLocationPath([]); return }
+    let live = true
+    const cached = readCachedSync<PublicLocation[]>(`/locations/${locationId}/path`)
+    if (cached) setLocationPath(cached)
+    cachedGet<PublicLocation[]>(`/locations/${locationId}/path`, undefined, 10 * 60_000)
+      .then(({ data: path }) => { if (live) setLocationPath(path) })
+      .catch(() => { if (live && !cached) setLocationPath([]) })
+    return () => { live = false }
+  }, [locationId])
 
   useEffect(() => {
     if (!id) return
@@ -162,9 +174,13 @@ export default function ServiceDetailsPage() {
         ? `৳${formatMoney(data.startingPrice, lang)}`
         : `৳${formatMoney(data.startingPrice, lang)}+`
 
-  const locationSummary = data?.availableLocations.length
-    ? data.availableLocations.slice(0, 3).map((l) => l.name).join(', ')
-    : (divisions.find((d) => d.id === locationId)?.name || (bn ? 'এলাকা বেছে নিন' : 'Select area'))
+  const locationSummary = locationPath.length
+    ? locationPath.map((location) => location.name).join(' › ')
+    : data?.availableLocations.length
+      ? data.availableLocations.slice(0, 3).map((l) => l.name).join(', ')
+      : (divisions.find((d) => d.id === locationId)?.name || (bn ? 'এলাকা বেছে নিন' : 'Select area'))
+  const selectedDivisionId = locationPath.find((location) => location.level === 'DIVISION')?.id
+    || (divisions.some((division) => division.id === locationId) ? locationId : localStorage.getItem('bb_division_id') || '')
 
   return (
     <div className={`bb-site${bn ? ' is-bn' : ''}`}>
@@ -215,7 +231,7 @@ export default function ServiceDetailsPage() {
                       <span>({data.reviewCount} {bn ? 'রিভিউ' : data.reviewCount === 1 ? 'review' : 'reviews'})</span>
                     </>
                   ) : (
-                    <span>{bn ? 'নতুন সেবা' : 'New service'}</span>
+                    <span>{bn ? 'এখনো রিভিউ নেই' : 'No reviews yet'}</span>
                   )}
                 </div>
 
@@ -251,7 +267,7 @@ export default function ServiceDetailsPage() {
                 <div className="sd-hero-area-row">
                   <label className="sd-area-select">
                     <MapPin size={14} />
-                    <select value={locationId} onChange={(e) => changeLocation(e.target.value)} aria-label="Select service area">
+                    <select value={selectedDivisionId} onChange={(e) => changeLocation(e.target.value)} aria-label="Select service area">
                       <option value="">{bn ? 'এলাকা বেছে নিন' : 'Choose division'}</option>
                       {divisions.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                     </select>

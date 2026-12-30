@@ -21,7 +21,6 @@ import CustomerAuthModal from './CustomerAuthModal'
 import CustomerHeader from './CustomerHeader'
 import CustomerFooter from './CustomerFooter'
 import BangladeshCoverageMap from './BangladeshCoverageMap'
-import defaultHeroImg from '../../assets/hero-technician.webp'
 import promoHouseImg from '../../assets/promo-house.webp'
 import {
   cloudinaryUrl,
@@ -84,7 +83,7 @@ export default function CustomerLandingPage() {
     () => !readCachedSync<Page<PopularCatalogItem>>('/services/catalog', { size: 8, sort: 'POPULARITY' }),
   )
   const [divisions, setDivisions] = useState<PublicLocation[]>(() => readCachedSync<PublicLocation[]>('/locations', { level: 'DIVISION' }) || [])
-  const [districts, setDistricts] = useState<PublicLocation[]>([])
+  const [allDistricts, setAllDistricts] = useState<PublicLocation[]>(() => readCachedSync<PublicLocation[]>('/locations', { level: 'DISTRICT' }) || [])
   const [divisionId, setDivisionId] = useState(() => localStorage.getItem('bb_division_id') || '')
   const [districtId, setDistrictId] = useState(() => localStorage.getItem('bb_district_id') || '')
   const [query, setQuery] = useState('')
@@ -95,6 +94,7 @@ export default function CustomerLandingPage() {
   })
   const [selectedCoverageId, setSelectedCoverageId] = useState('')
   const [copiedCode, setCopiedCode] = useState<string | null>(null)
+  const districts = allDistricts.filter((district) => district.parentId === divisionId && district.serviceStatus === 'ACTIVE')
 
   useEffect(() => {
     let live = true
@@ -108,10 +108,14 @@ export default function CustomerLandingPage() {
         if (!live) return
         setDivisions(data)
         setDivisionId((current) => {
-          if (current && data.some((division) => division.id === current)) return current
-          return data.find((division) => division.name.toLowerCase().includes('dhaka'))?.id || ''
+          if (current && data.some((division) => division.id === current && division.serviceStatus === 'ACTIVE')) return current
+          return data.find((division) => division.serviceStatus === 'ACTIVE')?.id || data[0]?.id || ''
         })
       })
+      .catch(() => {})
+
+    cachedGet<PublicLocation[]>('/locations', { level: 'DISTRICT' }, 10 * 60_000)
+      .then(({ data }) => { if (live) setAllDistricts(data) })
       .catch(() => {})
 
     cachedGet<Page<PopularCatalogItem>>('/services/catalog', { size: 8, sort: 'POPULARITY' }, 60_000)
@@ -144,20 +148,18 @@ export default function CustomerLandingPage() {
   }, [])
 
   useEffect(() => {
-    let live = true
-    setDistricts([])
-    if (divisionId) {
-      localStorage.setItem('bb_division_id', divisionId)
-      cachedGet<PublicLocation[]>('/locations', { level: 'DISTRICT', parentId: divisionId }, 10 * 60_000)
-        .then(({ data }) => {
-          if (!live) return
-          setDistricts(data)
-          setDistrictId((current) => current && data.some((district) => district.id === current) ? current : '')
-        })
-        .catch(() => {})
+    const previousDivisionId = localStorage.getItem('bb_division_id')
+    if (divisionId && previousDivisionId && previousDivisionId !== divisionId) {
+      localStorage.removeItem('bb_district_id')
+      setDistrictId('')
     }
-    return () => { live = false }
+    if (divisionId) localStorage.setItem('bb_division_id', divisionId)
   }, [divisionId])
+
+  useEffect(() => {
+    if (!districtId || !allDistricts.length) return
+    if (!districts.some((district) => district.id === districtId)) setDistrictId('')
+  }, [districtId, districts])
 
   useEffect(() => {
     if (districtId) localStorage.setItem('bb_district_id', districtId)
@@ -179,10 +181,18 @@ export default function CustomerLandingPage() {
   }, [divisionId, districtId])
 
   const displayCategories = categories.slice(0, 9)
-  const adminHeroUrl = meta?.siteInfo.homepageHeroImageUrl?.startsWith('https://')
-    ? cloudinaryUrl(meta.siteInfo.homepageHeroImageUrl, { width: 1600, height: 760, crop: 'fill' })
+  const adminHeroSource = meta?.siteInfo.homepageHeroImageUrl?.startsWith('https://')
+    ? meta.siteInfo.homepageHeroImageUrl
     : ''
-  const heroBgSrc = adminHeroUrl || defaultHeroImg
+  const adminHeroUrl = adminHeroSource
+    ? cloudinaryUrl(adminHeroSource, { width: 1600, height: 760, crop: 'fill' })
+    : ''
+  const heroBgSrc = adminHeroUrl || '/hero-technician.webp'
+  const heroBgSrcSet = adminHeroSource.includes('res.cloudinary.com')
+    ? [640, 960, 1280, 1600]
+      .map((width) => `${cloudinaryUrl(adminHeroSource, { width, height: Math.round(width * 760 / 1600), crop: 'fill' })} ${width}w`)
+      .join(', ')
+    : undefined
   const primaryPromo = meta?.activePromotions?.[0] || null
 
   function handleSearchSubmit(e: FormEvent) {
@@ -214,9 +224,13 @@ export default function CustomerLandingPage() {
     if (div) setSelectedCoverageId(div.id)
   }
 
-  function handleCheckCoverage(divId: string) {
+  function handleCheckCoverage(divId: string, status: CoverageDivision['status']) {
     setDivisionId(divId)
-    navigate(`/services?divisionId=${encodeURIComponent(divId)}`)
+    setDistrictId('')
+    localStorage.removeItem('bb_district_id')
+    localStorage.setItem('bb_service_location', divId)
+    const next = new URLSearchParams({ divisionId: divId, availableOnly: status === 'ACTIVE' ? 'true' : 'false' })
+    navigate(`/services?${next.toString()}`)
   }
 
   function copyCode(code: string) {
@@ -241,7 +255,7 @@ export default function CustomerLandingPage() {
         {/* 1. Full-Width Deep Navy Hero with Blended Technician Visual */}
         <section id="top" className="hp-hero-banner">
           <div className="hp-hero-bg" aria-hidden="true">
-            <img src={heroBgSrc} alt="" fetchPriority="high" decoding="async" />
+            <img src={heroBgSrc} srcSet={heroBgSrcSet} sizes="100vw" alt="" loading="eager" fetchPriority="high" decoding="async" />
             <div className="hp-hero-scrim" />
           </div>
 
@@ -274,7 +288,7 @@ export default function CustomerLandingPage() {
                     aria-label={t.hero.divisionPlaceholder}
                   >
                     <option value="">{t.hero.divisionPlaceholder}</option>
-                    {divisions.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                    {divisions.filter((d) => d.serviceStatus === 'ACTIVE').map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                   </select>
                   <ChevronDown size={14} className="hp-select-caret" />
                 </label>
@@ -489,7 +503,6 @@ export default function CustomerLandingPage() {
               onCheckServices={handleCheckCoverage}
               copy={t.coverage}
               lang={lang}
-              categoryCount={categories.length}
               fallbackProviderCount={providers.length}
             />
           </div>
@@ -530,7 +543,16 @@ export default function CustomerLandingPage() {
                         to={`/services/${svc.id}${(districtId || divisionId) ? `?locationId=${districtId || divisionId}` : ''}`}
                         onMouseEnter={() => prefetchGet(`/services/${svc.id}/details`, (districtId || divisionId) ? { locationId: districtId || divisionId } : undefined, 120_000)}
                       >
-                        {svc.imageUrl?.startsWith('https://') && <div className="hp-svc-thumb"><img src={cloudinaryUrl(svc.imageUrl, { width: 420, height: 250, crop: 'fill' })} alt={svc.name} loading="lazy" decoding="async" /></div>}
+                        {svc.imageUrl?.startsWith('https://') ? (
+                          <div className="hp-svc-thumb">
+                            <img src={cloudinaryUrl(svc.imageUrl, { width: 420, height: 250, crop: 'fill' })} alt={svc.name} loading="lazy" decoding="async" />
+                          </div>
+                        ) : (
+                          <div className="hp-svc-thumb hp-svc-thumb-empty" aria-label={lang === 'bn' ? 'সার্ভিসের ছবি নেই' : 'No service image available'}>
+                            <span className="hp-svc-fallback-icon"><Briefcase size={22} strokeWidth={1.7} /></span>
+                            <small>{lang === 'bn' ? 'ছবি নেই' : 'No image available'}</small>
+                          </div>
+                        )}
                         <div className="hp-svc-body">
                           <h3>{svc.name}</h3>
                           <p>{svc.description}</p>

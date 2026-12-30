@@ -12,7 +12,10 @@ export default function ServiceAreaManagementPage() {
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
   const [query, setQuery] = useState('')
+  const [debouncedQuery, setDebouncedQuery] = useState('')
   const [coverageFilter, setCoverageFilter] = useState('ALL')
+  const [page, setPage] = useState(0)
+  const [pageSize, setPageSize] = useState(50)
   const [selected, setSelected] = useState<ServiceAreaRecord | null>(null)
   const [providersArea, setProvidersArea] = useState<ServiceAreaRecord | null>(null)
   const [providers, setProviders] = useState<ProviderAreaAvailability[]>([])
@@ -24,20 +27,27 @@ export default function ServiceAreaManagementPage() {
   const load = useCallback(async () => {
     setBusy(true); setError('')
     try {
-      const { data } = await api.get<ServiceAreaDashboard>('/admin/service-areas')
+      const { data } = await api.get<ServiceAreaDashboard>('/admin/service-areas', { params: { page, size: pageSize, q: debouncedQuery || undefined, coverage: coverageFilter } })
       setDashboard(data)
+      setPage(data.page)
     } catch (failure) { setError(messageForError(failure)) }
     finally { setBusy(false) }
-  }, [])
+  }, [page, pageSize, debouncedQuery, coverageFilter])
   useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    const timer = window.setTimeout(() => { setPage(0); setDebouncedQuery(query.trim()) }, 300)
+    return () => window.clearTimeout(timer)
+  }, [query])
   useEffect(() => { api.get<ServiceAreaOptions>('/admin/service-areas/options').then(({ data }) => setOptions(data)).catch(failure => setError(messageForError(failure))) }, [])
 
   const byId = useMemo(() => new Map((dashboard?.locations ?? []).map(area => [area.locationId, area])), [dashboard])
-  const rows = useMemo(() => (dashboard?.locations ?? []).filter(area => {
-    const matchesQuery = !query || `${lineage(area, byId)} ${area.code}`.toLowerCase().includes(query.toLowerCase())
-    const matchesState = coverageFilter === 'ALL' || area.coverageStatus === coverageFilter
-    return matchesQuery && matchesState
-  }), [dashboard, byId, query, coverageFilter])
+  const rows = dashboard?.locations ?? []
+  const totalRows = dashboard?.totalLocations ?? 0
+  const pageCount = dashboard?.totalPages ?? 0
+  const currentPage = dashboard?.page ?? 0
+  const pageRows = rows
+  const rangeStart = totalRows ? currentPage * pageSize + 1 : 0
+  const rangeEnd = totalRows ? Math.min((currentPage + 1) * pageSize, totalRows) : 0
 
   function notify(message: string) { setToast(message); window.setTimeout(() => setToast(''), 3200) }
   async function saveCoverage(event: FormEvent<HTMLFormElement>) {
@@ -93,10 +103,10 @@ export default function ServiceAreaManagementPage() {
     </section>
 
     <section className="users-panel service-area-panel">
-      <div className="users-toolbar service-area-toolbar"><label className="search-form"><Search size={16}/><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search location or parent" aria-label="Search service areas"/></label><label className="service-area-filter"><span className="sr-only">Filter coverage</span><select value={coverageFilter} onChange={event => setCoverageFilter(event.target.value)}><option value="ALL">All coverage</option><option value="ACTIVE">Active</option><option value="COMING_SOON">Coming soon</option><option value="NOT_AVAILABLE">Not available</option></select><ChevronDown size={14}/></label></div>
+      <div className="users-toolbar service-area-toolbar"><label className="search-form"><Search size={16}/><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search location or parent" aria-label="Search service areas"/></label><label className="service-area-filter"><span className="sr-only">Filter coverage</span><select value={coverageFilter} onChange={event => { setCoverageFilter(event.target.value); setPage(0) }}><option value="ALL">All coverage</option><option value="ACTIVE">Active</option><option value="COMING_SOON">Coming soon</option><option value="NOT_AVAILABLE">Not available</option></select><ChevronDown size={14}/></label><div className="service-area-result-count">{totalRows.toLocaleString()} matching locations</div></div>
       {error && <div className="location-error" role="alert">{error}<button className="button button-quiet" onClick={() => void load()}>Retry</button></div>}
       <div className="table-wrap"><table className="users-table service-area-table"><thead><tr><th>LOCATION</th><th>COVERAGE</th><th>PROVIDER AVAILABILITY</th><th>SERVICE MANAGER</th><th>REGIONAL OPERATOR</th><th>ACTIONS</th></tr></thead><tbody>
-        {busy ? <tr className="loading-row"><td colSpan={6}><span/><span/><span/><span/></td></tr> : rows.length ? rows.map(area => <tr className="user-row" key={area.locationId}>
+        {busy ? <tr className="loading-row"><td colSpan={6}><span/><span/><span/><span/></td></tr> : pageRows.length ? pageRows.map(area => <tr className="user-row" key={area.locationId}>
           <td><div className="service-area-location"><span className="service-area-pin"><MapPin size={15}/></span><span><b>{area.name}</b><small>{levelLabel[area.level]} · {area.code}{area.coverageSourceName && area.coverageSourceName !== area.name ? ` · via ${area.coverageSourceName}` : ''}</small></span></div></td>
           <td><span className={`service-area-state ${area.coverageStatus === 'ACTIVE' ? 'is-covered' : 'is-unserved'}`}><i/>{area.coverageStatus === 'ACTIVE' ? (area.explicitlyConfigured ? 'Active · explicit' : 'Active · inherited') : area.coverageStatus === 'COMING_SOON' ? 'Coming soon' : 'Not available'}</span></td>
           <td><button className="service-provider-count" onClick={() => void openProviders(area)}><Users size={15}/><b>{area.availableProviders}</b><span>of {area.assignedProviders} assigned</span><ArrowRight size={14}/></button></td>
@@ -104,7 +114,7 @@ export default function ServiceAreaManagementPage() {
           <td><div className="service-area-actions"><button className="button button-quiet" onClick={() => setSelected(area)}>{area.explicitlyConfigured ? 'Edit coverage' : 'Configure'}</button><button className="manager-icon-action" title="Review provider availability" aria-label={`Review providers in ${area.name}`} onClick={() => void openProviders(area)}><Users size={15}/></button></div></td>
         </tr>) : <tr className="empty-row"><td colSpan={6}><div className="empty-state"><span className="empty-icon"><MapPin size={18}/></span><b>{dashboard?.activeLocations ? 'No matching areas' : 'No active locations yet'}</b><p>{dashboard?.activeLocations ? 'Adjust the search or coverage filter.' : 'Add the location hierarchy first, then activate coverage where service is ready.'}</p>{dashboard?.activeLocations ? <button className="button button-quiet" onClick={() => { setQuery(''); setCoverageFilter('ALL') }}>Clear filters</button> : <a className="button button-quiet" href="/admin/locations">Open locations <ArrowRight size={14}/></a>}</div></td></tr>}
       </tbody></table></div>
-      <div className="location-table-footer"><span>{rows.length} location{rows.length === 1 ? '' : 's'} shown</span><span><Shield size={14}/> Coverage and provider changes are recorded in <a href="/admin/audit">Audit history <ArrowRight size={12}/></a></span></div>
+      <div className="location-table-footer service-area-footer"><span className="service-area-range">Showing <b>{rangeStart.toLocaleString()}–{rangeEnd.toLocaleString()}</b> of <b>{totalRows.toLocaleString()}</b> locations</span><div className="service-area-pagination"><label>Rows per page<select value={pageSize} onChange={event => { setPageSize(Number(event.target.value)); setPage(0) }}><option value={50}>50</option><option value={25}>25</option><option value={100}>100</option></select></label><button className="button button-quiet" disabled={currentPage === 0 || busy} onClick={() => setPage(value => Math.max(0, value - 1))}>Previous</button><span>Page {totalRows ? currentPage + 1 : 0} of {pageCount}</span><button className="button button-quiet" disabled={currentPage + 1 >= pageCount || busy} onClick={() => setPage(value => Math.min(pageCount - 1, value + 1))}>Next</button></div><span className="service-area-audit"><Shield size={14}/> Changes are recorded in <a href="/admin/audit">Audit history <ArrowRight size={12}/></a></span></div>
     </section>
 
     {selected && <CoverageDialog area={selected} options={options} onClose={() => setSelected(null)} onSave={saveCoverage}/>}

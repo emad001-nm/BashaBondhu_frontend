@@ -21,7 +21,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react'
-import { api, prefetchGet, readCachedSync, type AdminBooking, type PublicLocation } from '../../api'
+import { api, cachedGet, prefetchGet, readCachedSync, type AdminBooking, type PublicLocation } from '../../api'
 import { initialsOf, type PublicAnnouncement, type PublicCategory } from './homepageData'
 import { COPY, type SiteLanguage } from './homepageI18n'
 
@@ -59,6 +59,7 @@ export default function CustomerHeader({
   const [profileOpen, setProfileOpen] = useState(false)
   const [user, setUser] = useState<HeaderUser | null>(null)
   const [categories, setCategories] = useState<PublicCategory[]>(() => readCachedSync<PublicCategory[]>('/categories') || [])
+  const [categoriesLoading, setCategoriesLoading] = useState(() => !readCachedSync<PublicCategory[]>('/categories'))
   const [activeBookings, setActiveBookings] = useState(0)
   const notifRef = useRef<HTMLDivElement | null>(null)
   const profileRef = useRef<HTMLDivElement | null>(null)
@@ -68,12 +69,13 @@ export default function CustomerHeader({
     let live = true
     const refreshCategories = () => {
       if (document.visibilityState !== 'visible') return
-      api.get<PublicCategory[]>('/categories').then(({ data }) => {
+      cachedGet<PublicCategory[]>('/categories', undefined, 5 * 60_000).then(({ data }) => {
         if (live) setCategories(data.filter((category) => !category.parentId || data.some((parent) => parent.id === category.parentId)))
       }).catch(() => {})
+        .finally(() => { if (live) setCategoriesLoading(false) })
     }
     refreshCategories()
-    const timer = window.setInterval(refreshCategories, 30_000)
+    const timer = window.setInterval(refreshCategories, 5 * 60_000)
     document.addEventListener('visibilitychange', refreshCategories)
     window.addEventListener('focus', refreshCategories)
     return () => {
@@ -127,9 +129,11 @@ export default function CustomerHeader({
 
   const path = location.pathname
   const hash = location.hash
-  const activeDivision = divisionId && divisions?.some((item) => item.id === divisionId)
-    ? divisionId
-    : localStorage.getItem('bb_division_id') || ''
+  const currentDivision = divisions?.find((item) => item.id === divisionId)
+  const activeDivision = currentDivision?.id
+    || divisions?.find((item) => item.serviceStatus === 'ACTIVE')?.id
+    || (!divisions ? localStorage.getItem('bb_division_id') || '' : '')
+  const selectableDivisions = divisions?.filter((item) => item.serviceStatus === 'ACTIVE' || item.id === activeDivision) || []
   const activeDistrict = localStorage.getItem('bb_district_id') || ''
   const activeLocation = activeDistrict || localStorage.getItem('bb_service_location') || activeDivision
   const servicesParams = new URLSearchParams()
@@ -213,7 +217,7 @@ export default function CustomerHeader({
                     onChange={(e) => onChangeDivision(e.target.value)}
                   >
                     <option value="">{t.nav.allLocations}</option>
-                    {divisions.map((d) => (
+                    {selectableDivisions.map((d) => (
                       <option key={d.id} value={d.id}>{d.name}</option>
                     ))}
                   </select>
@@ -331,8 +335,8 @@ export default function CustomerHeader({
                   {t.nav.services}<ChevronDown size={13} aria-hidden="true" />
                 </Link>
                 <div className="bb-nav-catalog-menu" role="region" aria-label="Browse service categories">
-                  <header><strong>{lang === 'bn' ? 'সেবা ক্যাটাগরি দেখুন' : 'Browse service categories'}</strong><span>{parentCategories.length} {lang === 'bn' ? 'ক্যাটাগরি' : 'categories'}</span></header>
-                  {parentCategories.length ? <div className="bb-nav-catalog-grid">{parentCategories.map((parent) => {
+                  <header><strong>{lang === 'bn' ? 'সেবা ক্যাটাগরি দেখুন' : 'Browse service categories'}</strong><span>{categoriesLoading ? '…' : `${parentCategories.length} ${lang === 'bn' ? 'ক্যাটাগরি' : 'categories'}`}</span></header>
+                  {categoriesLoading && parentCategories.length === 0 ? <p className="bb-nav-catalog-empty" role="status">{lang === 'bn' ? 'ক্যাটাগরি লোড হচ্ছে…' : 'Loading categories…'}</p> : parentCategories.length ? <div className="bb-nav-catalog-grid">{parentCategories.map((parent) => {
                     const children = subcategoriesFor(parent.id)
                     return <section key={parent.id} className="bb-nav-catalog-group">
                       <Link className="bb-nav-catalog-parent" to={categoryHref(parent.slug)}>{parent.name}<ArrowRight size={12} /></Link>
@@ -427,7 +431,7 @@ export default function CustomerHeader({
                   <MapPin size={14} />
                   <select value={activeDivision} onChange={(e) => onChangeDivision(e.target.value)} aria-label={t.nav.chooseLocation}>
                     <option value="">{t.nav.allLocations}</option>
-                    {divisions.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                    {selectableDivisions.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                   </select>
                 </label>
               )}

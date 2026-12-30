@@ -384,6 +384,10 @@ export interface ServiceAreaDashboard {
   unservedLeafLocations: number
   availableProviders: number
   locations: ServiceAreaRecord[]
+  totalLocations: number
+  totalPages: number
+  page: number
+  size: number
 }
 
 export interface ServiceAreaOptions {

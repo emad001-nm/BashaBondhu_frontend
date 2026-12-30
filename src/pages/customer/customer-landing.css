@@ -232,7 +232,7 @@
   transform: translateY(-1px);
 }
 
-/* ─── 2. Popular Service Categories — Centered Single Row ─── */
+/* ─── 2. Popular Service Categories — Vertical reveal grid ─── */
 .hp-cat-panel {
   background: #ffffff;
   border: 1px solid #edf1f4;
@@ -781,10 +781,6 @@
   transform: translateY(-2px);
 }
 
-.hp-svc-card:not(.has-image) .hp-svc-body {
-  min-height: 205px;
-}
-
 .hp-svc-thumb {
   height: 128px;
   background: linear-gradient(135deg, #eaf4f2 0%, #f3f7f9 58%, #e2efee 100%);
@@ -800,6 +796,18 @@
   object-fit: cover;
   display: block;
   transition: transform 0.28s ease;
+}
+
+.hp-svc-thumb-empty {
+  gap: 8px;
+  background: linear-gradient(145deg, #eff7f5 0%, #f7f9fb 52%, #e7f1ef 100%);
+}
+
+.hp-svc-thumb-empty small {
+  color: var(--bb-navy);
+  font-size: 11px;
+  font-weight: 650;
+  opacity: .7;
 }
 
 .hp-svc-card:hover .hp-svc-thumb img {
@@ -1223,6 +1231,23 @@
 .hp-cat-card:nth-child(4), .hp-flow-step:nth-child(4), .hp-pro-card:nth-child(4), .hp-test-card:nth-child(4) { animation-delay: .12s; }
 .hp-cat-card:nth-child(n+5), .hp-flow-step:nth-child(n+5), .hp-pro-card:nth-child(n+5), .hp-test-card:nth-child(n+5) { animation-delay: .16s; }
 
+/* Reveal homepage categories one by one from left to right. */
+@keyframes hp-category-slide {
+  from { opacity: 0; transform: translateX(-18px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+.hp-cat-card { animation: hp-category-slide .42s cubic-bezier(.2,.7,.25,1) both; }
+.hp-cat-card:nth-child(1) { animation-delay: 0s; }
+.hp-cat-card:nth-child(2) { animation-delay: .07s; }
+.hp-cat-card:nth-child(3) { animation-delay: .14s; }
+.hp-cat-card:nth-child(4) { animation-delay: .21s; }
+.hp-cat-card:nth-child(5) { animation-delay: .28s; }
+.hp-cat-card:nth-child(6) { animation-delay: .35s; }
+.hp-cat-card:nth-child(7) { animation-delay: .42s; }
+.hp-cat-card:nth-child(8) { animation-delay: .49s; }
+.hp-cat-card:nth-child(9) { animation-delay: .56s; }
+
 .hp-cat-card,
 .hp-svc-card,
 .hp-pro-card,
@@ -1486,10 +1511,11 @@
   html:focus-within { scroll-behavior: auto; }
 }
 
-/* Keep the homepage fully static: no entry, reveal, shimmer, or hover motion. */
-.bb-site *,
-.bb-site *::before,
-.bb-site *::after {
+/* Keep homepage content static without disabling auth/loading overlay motion. */
+.bb-site main,
+.bb-site main *,
+.bb-site main *::before,
+.bb-site main *::after {
   animation: none !important;
   transition: none !important;
 }

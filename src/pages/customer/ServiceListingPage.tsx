@@ -80,7 +80,12 @@ export default function ServiceListingPage() {
   const [subcategory, setSubcategory] = useState(() => params.get('subcategory') || '')
   const [divisionId, setDivisionId] = useState(() => params.get('divisionId') || localStorage.getItem('bb_division_id') || '')
   const [districtId, setDistrictId] = useState(() => params.get('districtId') || '')
-  const [availableOnly, setAvailableOnly] = useState(() => params.get('availableOnly') === 'true')
+  const [upazilaId, setUpazilaId] = useState(() => params.get('upazilaId') || '')
+  const [unionWardId, setUnionWardId] = useState(() => params.get('unionWardId') || '')
+  const [areaId, setAreaId] = useState(() => params.get('areaId') || '')
+  // Customer searches should show only locations with active service coverage
+  // by default. Users can turn this off to inspect unavailable/coming-soon areas.
+  const [availableOnly, setAvailableOnly] = useState(() => params.has('availableOnly') ? params.get('availableOnly') === 'true' : true)
   const [minPrice, setMinPrice] = useState(() => params.get('minPrice') || '')
   const [maxPrice, setMaxPrice] = useState(() => params.get('maxPrice') || '')
   const [priceDraftMin, setPriceDraftMin] = useState(() => Number(params.get('minPrice') || 0))
@@ -92,7 +97,16 @@ export default function ServiceListingPage() {
 
   const [allCategories, setAllCategories] = useState<PublicCategory[]>(() => readCachedSync<PublicCategory[]>('/categories') || [])
   const [divisions, setDivisions] = useState<PublicLocation[]>(() => readCachedSync<PublicLocation[]>('/locations', { level: 'DIVISION' }) || [])
-  const [districts, setDistricts] = useState<PublicLocation[]>([])
+  const shownDivisions = useMemo(() => divisions.filter((item) => !availableOnly || item.serviceStatus === 'ACTIVE' || item.id === divisionId), [divisions, availableOnly, divisionId])
+  const [allDistricts, setAllDistricts] = useState<PublicLocation[]>(() => readCachedSync<PublicLocation[]>('/locations', { level: 'DISTRICT' }) || [])
+  const districts = useMemo(() => allDistricts.filter((district) => district.parentId === divisionId), [allDistricts, divisionId])
+  const shownDistricts = useMemo(() => districts.filter((item) => !availableOnly || item.serviceStatus === 'ACTIVE' || item.id === districtId), [districts, availableOnly, districtId])
+  const [upazilas, setUpazilas] = useState<PublicLocation[]>(() => districtId ? readCachedSync<PublicLocation[]>('/locations', { level: 'UPAZILA_THANA', parentId: districtId }) || [] : [])
+  const [unions, setUnions] = useState<PublicLocation[]>(() => upazilaId ? readCachedSync<PublicLocation[]>('/locations', { level: 'UNION_WARD', parentId: upazilaId }) || [] : [])
+  const [areas, setAreas] = useState<PublicLocation[]>(() => unionWardId ? readCachedSync<PublicLocation[]>('/locations', { level: 'AREA_LOCALITY', parentId: unionWardId }) || [] : [])
+  const shownUpazilas = useMemo(() => upazilas.filter((item) => !availableOnly || item.serviceStatus === 'ACTIVE' || item.id === upazilaId), [upazilas, availableOnly, upazilaId])
+  const shownUnions = useMemo(() => unions.filter((item) => !availableOnly || item.serviceStatus === 'ACTIVE' || item.id === unionWardId), [unions, availableOnly, unionWardId])
+  const shownAreas = useMemo(() => areas.filter((item) => !availableOnly || item.serviceStatus === 'ACTIVE' || item.id === areaId), [areas, availableOnly, areaId])
   const [meta, setMeta] = useState<HomepageMeta | null>(() => readCachedSync<HomepageMeta>('/public/homepage-meta'))
 
   // Header catalogue links can change only the query string while this page
@@ -102,9 +116,12 @@ export default function ServiceListingPage() {
     const nextQuery = params.get('q') || ''
     const nextCategory = params.get('category') || ''
     const nextSubcategory = params.get('subcategory') || ''
-    const nextDivisionId = params.get('divisionId') || ''
-    const nextDistrictId = params.get('districtId') || ''
-    const nextAvailableOnly = params.get('availableOnly') === 'true'
+    const nextDivisionId = params.has('divisionId') ? params.get('divisionId') || '' : localStorage.getItem('bb_division_id') || ''
+    const nextDistrictId = params.has('districtId') ? params.get('districtId') || '' : localStorage.getItem('bb_district_id') || ''
+    const nextUpazilaId = params.get('upazilaId') || ''
+    const nextUnionWardId = params.get('unionWardId') || ''
+    const nextAreaId = params.get('areaId') || ''
+    const nextAvailableOnly = params.has('availableOnly') ? params.get('availableOnly') === 'true' : true
     const nextMinPrice = params.get('minPrice') || ''
     const nextMaxPrice = params.get('maxPrice') || ''
     const nextMinRating = params.get('minRating') || ''
@@ -116,6 +133,9 @@ export default function ServiceListingPage() {
     setSubcategory(current => current === nextSubcategory ? current : nextSubcategory)
     setDivisionId(current => current === nextDivisionId ? current : nextDivisionId)
     setDistrictId(current => current === nextDistrictId ? current : nextDistrictId)
+    setUpazilaId(current => current === nextUpazilaId ? current : nextUpazilaId)
+    setUnionWardId(current => current === nextUnionWardId ? current : nextUnionWardId)
+    setAreaId(current => current === nextAreaId ? current : nextAreaId)
     setAvailableOnly(current => current === nextAvailableOnly ? current : nextAvailableOnly)
     setMinPrice(current => current === nextMinPrice ? current : nextMinPrice)
     setMaxPrice(current => current === nextMaxPrice ? current : nextMaxPrice)
@@ -172,35 +192,85 @@ export default function ServiceListingPage() {
     Promise.allSettled([
       cachedGet<PublicCategory[]>('/categories', undefined, 5 * 60_000),
       cachedGet<PublicLocation[]>('/locations', { level: 'DIVISION' }, 10 * 60_000),
+      cachedGet<PublicLocation[]>('/locations', { level: 'DISTRICT' }, 10 * 60_000),
       cachedGet<HomepageMeta>('/public/homepage-meta', undefined, 2 * 60_000),
-    ]).then(([catRes, divRes, metaRes]) => {
+    ]).then(([catRes, divRes, districtRes, metaRes]) => {
       if (!live) return
       if (catRes.status === 'fulfilled') setAllCategories(catRes.value.data)
       if (divRes.status === 'fulfilled') setDivisions(divRes.value.data)
+      if (districtRes.status === 'fulfilled') setAllDistricts(districtRes.value.data)
       if (metaRes.status === 'fulfilled') setMeta(metaRes.value.data)
     })
     return () => { live = false }
   }, [])
 
   useEffect(() => {
+    if (!divisions.length) return
+    const selectedDivision = divisions.find((division) => division.id === divisionId)
+    if (selectedDivision && (!availableOnly || selectedDivision.serviceStatus === 'ACTIVE')) return
+    const activeDivision = divisions.find((division) => division.serviceStatus === 'ACTIVE')
+    if (activeDivision) {
+      setDivisionId(activeDivision.id)
+      setDistrictId(''); setUpazilaId(''); setUnionWardId(''); setAreaId('')
+      setPage(0)
+    }
+  }, [divisions, divisionId, availableOnly])
+
+  useEffect(() => {
+    let live = true
+    if (!districtId) { setUpazilas([]); setUnions([]); setAreas([]); return () => { live = false } }
+    cachedGet<PublicLocation[]>('/locations', { level: 'UPAZILA_THANA', parentId: districtId }, 10 * 60_000)
+      .then(({ data }) => { if (live) setUpazilas(data) }).catch(() => { if (live) setUpazilas([]) })
+    return () => { live = false }
+  }, [districtId])
+
+  useEffect(() => {
+    let live = true
+    if (!upazilaId) { setUnions([]); setAreas([]); return () => { live = false } }
+    cachedGet<PublicLocation[]>('/locations', { level: 'UNION_WARD', parentId: upazilaId }, 10 * 60_000)
+      .then(({ data }) => { if (live) setUnions(data) }).catch(() => { if (live) setUnions([]) })
+    return () => { live = false }
+  }, [upazilaId])
+
+  useEffect(() => {
+    let live = true
+    if (!unionWardId) { setAreas([]); return () => { live = false } }
+    cachedGet<PublicLocation[]>('/locations', { level: 'AREA_LOCALITY', parentId: unionWardId }, 10 * 60_000)
+      .then(({ data }) => { if (live) setAreas(data) }).catch(() => { if (live) setAreas([]) })
+    return () => { live = false }
+  }, [unionWardId])
+
+  useEffect(() => {
     if (divisionId) {
       localStorage.setItem('bb_division_id', divisionId)
       localStorage.setItem('bb_service_location', districtId || divisionId)
-    } else localStorage.removeItem('bb_service_location')
+    } else {
+      localStorage.removeItem('bb_division_id')
+      localStorage.removeItem('bb_service_location')
+    }
     if (districtId) localStorage.setItem('bb_district_id', districtId)
     else localStorage.removeItem('bb_district_id')
   }, [divisionId, districtId])
 
   useEffect(() => {
-    let live = true
-    setDistricts([])
-    if (divisionId) {
-      cachedGet<PublicLocation[]>('/locations', { level: 'DISTRICT', parentId: divisionId }, 10 * 60_000)
-        .then(({ data }) => { if (live) setDistricts(data) })
-        .catch(() => {})
+    if (districtId && allDistricts.length && !districts.some((district) => district.id === districtId)) setDistrictId('')
+  }, [districtId, allDistricts, districts])
+
+  useEffect(() => {
+    if (upazilaId && upazilas.length && !upazilas.some((item) => item.id === upazilaId)) {
+      setUpazilaId(''); setUnionWardId(''); setAreaId('')
     }
-    return () => { live = false }
-  }, [divisionId])
+  }, [upazilaId, upazilas])
+
+  useEffect(() => {
+    if (unionWardId && unions.length && !unions.some((item) => item.id === unionWardId)) {
+      setUnionWardId(''); setAreaId('')
+    }
+  }, [unionWardId, unions])
+
+  useEffect(() => {
+    if (areaId && areas.length && !areas.some((item) => item.id === areaId)) setAreaId('')
+  }, [areaId, areas])
 
   const parentCategories = useMemo(() => allCategories.filter((c) => !c.parentId), [allCategories])
   const selectedParent = useMemo(() => parentCategories.find((c) => c.slug === category) || null, [parentCategories, category])
@@ -245,15 +315,18 @@ export default function ServiceListingPage() {
     if (subcategory) next.set('subcategory', subcategory)
     if (divisionId) next.set('divisionId', divisionId)
     if (districtId) next.set('districtId', districtId)
-    if (availableOnly) next.set('availableOnly', 'true')
+    if (upazilaId) next.set('upazilaId', upazilaId)
+    if (unionWardId) next.set('unionWardId', unionWardId)
+    if (areaId) next.set('areaId', areaId)
+    if (!availableOnly) next.set('availableOnly', 'false')
     if (minPrice) next.set('minPrice', minPrice)
     if (maxPrice) next.set('maxPrice', maxPrice)
     if (minRating) next.set('minRating', minRating)
     if (sort !== 'POPULARITY') next.set('sort', sort)
     setParams(next, { replace: true })
-  }, [debouncedQuery, category, subcategory, divisionId, districtId, availableOnly, minPrice, maxPrice, minRating, sort, setParams])
+  }, [debouncedQuery, category, subcategory, divisionId, districtId, upazilaId, unionWardId, areaId, availableOnly, minPrice, maxPrice, minRating, sort, setParams])
 
-  const effectiveLocationId = districtId || divisionId || ''
+  const effectiveLocationId = areaId || unionWardId || upazilaId || districtId || divisionId || ''
   useEffect(() => {
     let live = true
     const reqParams = {
@@ -296,7 +369,12 @@ export default function ServiceListingPage() {
     return () => { live = false }
   }, [debouncedQuery, category, subcategory, effectiveLocationId, availableOnly, minPrice, maxPrice, minRating, sort, page, bn])
 
-  const areaName = districts.find((d) => d.id === districtId)?.name || divisions.find((d) => d.id === divisionId)?.name || ''
+  const areaName = areas.find((item) => item.id === areaId)?.name
+    || unions.find((item) => item.id === unionWardId)?.name
+    || upazilas.find((item) => item.id === upazilaId)?.name
+    || districts.find((d) => d.id === districtId)?.name
+    || divisions.find((d) => d.id === divisionId)?.name
+    || ''
   const coverageState = items[0]?.coverageStatus || 'UNSPECIFIED'
   const hasFilters = Boolean(debouncedQuery || category || subcategory || availableOnly || minPrice !== '' || maxPrice !== '' || minRating)
 
@@ -307,7 +385,11 @@ export default function ServiceListingPage() {
   }
 
   function clearFilters() {
+    localStorage.removeItem('bb_division_id')
+    localStorage.removeItem('bb_district_id')
+    localStorage.removeItem('bb_service_location')
     setQuery(''); setDebouncedQuery(''); setCategory(''); setSubcategory('')
+    setDivisionId(''); setDistrictId(''); setUpazilaId(''); setUnionWardId(''); setAreaId('')
     setAvailableOnly(false); setMinPrice(''); setMaxPrice(''); setMinRating('')
     setSort('POPULARITY'); setPage(0)
   }
@@ -324,6 +406,9 @@ export default function ServiceListingPage() {
   }
 
   function availBadge(item: CatalogItem) {
+    if (effectiveLocationId && item.coverageStatus === 'ACTIVE' && !item.bookable) {
+      return { text: bn ? 'এই এলাকায় উপলব্ধ নয়' : 'No provider available here', cls: 'is-off' }
+    }
     if (item.coverageStatus === 'ACTIVE') return { text: bn ? 'উপলব্ধ' : 'Available', cls: 'is-active' }
     if (item.coverageStatus === 'COMING_SOON') return { text: bn ? 'শীঘ্রই আসছে' : 'Coming soon', cls: 'is-soon' }
     if (item.coverageStatus === 'NOT_AVAILABLE') return { text: bn ? 'চালু নেই' : 'Unavailable', cls: 'is-off' }
@@ -389,11 +474,11 @@ export default function ServiceListingPage() {
               <MapPin size={15} />
               <select
                 value={divisionId}
-                onChange={(e) => { setDivisionId(e.target.value); setDistrictId(''); setPage(0) }}
+                onChange={(e) => { setDivisionId(e.target.value); setDistrictId(''); setUpazilaId(''); setUnionWardId(''); setAreaId(''); setPage(0) }}
                 aria-label={bn ? 'বিভাগ' : 'Location'}
               >
                 <option value="">{bn ? 'সব বিভাগ' : 'All Locations'}</option>
-                {divisions.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                {shownDivisions.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
               </select>
               <ChevronDown size={14} />
             </label>
@@ -453,21 +538,42 @@ export default function ServiceListingPage() {
               <fieldset className="sl-group">
                 <legend>{bn ? 'এলাকা' : 'Location'}</legend>
                 <label className="sl-select-wrap">
-                  <select value={divisionId} onChange={(e) => { setDivisionId(e.target.value); setDistrictId(''); setPage(0) }}>
+                  <select value={divisionId} onChange={(e) => { setDivisionId(e.target.value); setDistrictId(''); setUpazilaId(''); setUnionWardId(''); setAreaId(''); setPage(0) }}>
                     <option value="">{bn ? 'সব বিভাগ' : 'All Divisions'}</option>
-                    {divisions.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                    {shownDivisions.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                   </select>
                   <ChevronDown size={14} />
                 </label>
-                {districts.length > 0 && (
+                {divisionId && (
                   <label className="sl-select-wrap">
-                    <select value={districtId} onChange={(e) => { setDistrictId(e.target.value); setPage(0) }}>
+                    <select value={districtId} onChange={(e) => { setDistrictId(e.target.value); setUpazilaId(''); setUnionWardId(''); setAreaId(''); setPage(0) }}>
                       <option value="">{bn ? 'যেকোনো জেলা' : 'Any district'}</option>
-                      {districts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                      {shownDistricts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                     </select>
                     <ChevronDown size={14} />
                   </label>
                 )}
+                <label className="sl-select-wrap">
+                  <select value={upazilaId} disabled={!districtId || !upazilas.length} onChange={(e) => { setUpazilaId(e.target.value); setUnionWardId(''); setAreaId(''); setPage(0) }}>
+                    <option value="">{bn ? 'সব উপজেলা / থানা' : 'All Upazilas / Thanas'}</option>
+                    {shownUpazilas.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                  </select>
+                  <ChevronDown size={14} />
+                </label>
+                <label className="sl-select-wrap">
+                  <select value={unionWardId} disabled={!upazilaId || !unions.length} onChange={(e) => { setUnionWardId(e.target.value); setAreaId(''); setPage(0) }}>
+                    <option value="">{bn ? 'সব ইউনিয়ন / ওয়ার্ড' : 'All Unions / Wards'}</option>
+                    {shownUnions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                  </select>
+                  <ChevronDown size={14} />
+                </label>
+                <label className="sl-select-wrap">
+                  <select value={areaId} disabled={!unionWardId || !areas.length} onChange={(e) => { setAreaId(e.target.value); setPage(0) }}>
+                    <option value="">{bn ? 'সব এলাকা' : 'All Areas'}</option>
+                    {shownAreas.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                  </select>
+                  <ChevronDown size={14} />
+                </label>
                 <label className="sl-check">
                   <input type="checkbox" checked={availableOnly} onChange={(e) => { setAvailableOnly(e.target.checked); setPage(0) }} />
                   <span>{bn ? 'শুধু বুকযোগ্য সেবা' : 'Available only'}</span>
@@ -635,9 +741,7 @@ export default function ServiceListingPage() {
                                     <b>{item.averageRating.toFixed(1)}</b>
                                     <small>({item.reviewCount})</small>
                                   </>
-                                ) : (
-                                  <small>{bn ? 'নতুন সেবা' : 'New service'}</small>
-                                )}
+                                ) : null}
                               </span>
 
                               <span className="sl-card-duration">

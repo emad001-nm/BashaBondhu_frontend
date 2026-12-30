@@ -188,6 +188,60 @@ html[data-admin-effective-scheme="dark"] .admin-app .users-table .row-action:hov
 }
 
 @media (max-width: 760px) {
+  .admin-app {
+    width: 100%;
+    max-width: 100vw;
+    overflow-x: clip;
+  }
+
+  .admin-app .main-area {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .admin-app .topbar {
+    width: 100%;
+    min-width: 0;
+    gap: 8px;
+    padding-inline: 12px;
+  }
+
+  .admin-app .crumbs {
+    flex: 1;
+    min-width: 0;
+    margin-right: 0;
+  }
+
+  .admin-app .crumbs > span,
+  .admin-app .crumbs .crumb-slash {
+    display: none;
+  }
+
+  .admin-app .crumbs b {
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .admin-app .top-actions {
+    flex: none;
+    gap: 5px;
+  }
+
+  .admin-app .users-table {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .admin-app .table-wrap {
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
   .admin-app .page-content {
     padding: 24px 17px 28px;
   }
@@ -220,6 +274,20 @@ html[data-admin-effective-scheme="dark"] .admin-app .users-table .row-action:hov
 
   .admin-app .user-action-cell {
     flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 420px) {
+  .admin-app .page-content {
+    padding-inline: 13px;
+  }
+
+  .admin-app .top-actions {
+    gap: 2px;
+  }
+
+  .admin-app .top-actions > .top-divider {
+    display: none;
   }
 }
 

@@ -41,6 +41,7 @@ interface SavedAddress {
   divisionId: string | null
   districtId: string | null
   upazilaId: string | null
+  unionId: string | null
   areaId: string | null
   locationId: string
   houseNumber: string | null
@@ -119,10 +120,12 @@ export default function BookingPage() {
   const [divisions, setDivisions] = useState<PublicLocation[]>([])
   const [districts, setDistricts] = useState<PublicLocation[]>([])
   const [upazilas, setUpazilas] = useState<PublicLocation[]>([])
+  const [unions, setUnions] = useState<PublicLocation[]>([])
   const [areas, setAreas] = useState<PublicLocation[]>([])
   const [divisionId, setDivisionId] = useState(() => params.get('locationId') || localStorage.getItem('bb_division_id') || '')
   const [districtId, setDistrictId] = useState('')
   const [upazilaId, setUpazilaId] = useState('')
+  const [unionId, setUnionId] = useState('')
   const [areaId, setAreaId] = useState('')
   const [houseNumber, setHouseNumber] = useState('')
   const [roadNumber, setRoadNumber] = useState('')
@@ -175,7 +178,7 @@ export default function BookingPage() {
 
   useEffect(() => {
     let live = true
-    setDistricts([]); setDistrictId(''); setUpazilas([]); setUpazilaId(''); setAreas([]); setAreaId('')
+    setDistricts([]); setDistrictId(''); setUpazilas([]); setUpazilaId(''); setUnions([]); setUnionId(''); setAreas([]); setAreaId('')
     if (!divisionId) return
     cachedGet<PublicLocation[]>('/locations', { level: 'DISTRICT', parentId: divisionId }, 10 * 60_000)
       .then(({ data }) => { if (live) setDistricts(data) })
@@ -195,13 +198,23 @@ export default function BookingPage() {
 
   useEffect(() => {
     let live = true
-    setAreas([]); setAreaId('')
+    setUnions([]); setUnionId(''); setAreas([]); setAreaId('')
     if (!upazilaId) return
-    cachedGet<PublicLocation[]>('/locations', { level: 'AREA_LOCALITY', parentId: upazilaId }, 10 * 60_000)
-      .then(({ data }) => { if (live) setAreas(data) })
+    cachedGet<PublicLocation[]>('/locations', { level: 'UNION_WARD', parentId: upazilaId }, 10 * 60_000)
+      .then(({ data }) => { if (live) setUnions(data) })
       .catch(() => {})
     return () => { live = false }
   }, [upazilaId])
+
+  useEffect(() => {
+    let live = true
+    setAreas([]); setAreaId('')
+    if (!unionId) return
+    cachedGet<PublicLocation[]>('/locations', { level: 'AREA_LOCALITY', parentId: unionId }, 10 * 60_000)
+      .then(({ data }) => { if (live) setAreas(data) })
+      .catch(() => {})
+    return () => { live = false }
+  }, [unionId])
 
   const selectedService = useMemo(
     () => services.find((s) => s.id === serviceId) || null,
@@ -216,13 +229,14 @@ export default function BookingPage() {
     if (requiresQuote && method === 'INSTANT_BOOKING') setMethod('REQUEST_QUOTATION')
   }, [requiresQuote, method])
 
-  const effectiveLocationId = areaId || upazilaId || districtId || divisionId || ''
+  const effectiveLocationId = areaId || unionId || upazilaId || districtId || divisionId || ''
 
   const formattedAddress = useMemo(() => {
     const parts = [
       houseNumber.trim(),
       roadNumber.trim(),
       areas.find((a) => a.id === areaId)?.name,
+      unions.find((u) => u.id === unionId)?.name,
       upazilas.find((u) => u.id === upazilaId)?.name,
       districts.find((d) => d.id === districtId)?.name,
       divisions.find((d) => d.id === divisionId)?.name,
@@ -230,7 +244,7 @@ export default function BookingPage() {
       directions.trim(),
     ].filter(Boolean)
     return parts.join(', ')
-  }, [houseNumber, roadNumber, areas, areaId, upazilas, upazilaId, districts, districtId, divisions, divisionId, postalCode, directions])
+  }, [houseNumber, roadNumber, areas, areaId, unions, unionId, upazilas, upazilaId, districts, districtId, divisions, divisionId, postalCode, directions])
 
   const activeAddressText = useMemo(() => {
     if (selectedSavedId) {
@@ -295,6 +309,7 @@ export default function BookingPage() {
           divisionId: divisionId || null,
           districtId: districtId || null,
           upazilaId: upazilaId || null,
+          unionId: unionId || null,
           areaId: areaId || null,
           locationId: targetLocationId,
           houseNumber: houseNumber || null,
@@ -584,12 +599,20 @@ export default function BookingPage() {
                         </select>
                       </div>
                       <div className="bk-field">
-                        <label htmlFor="bk-area">{bn ? 'এলাকা' : 'Area / Locality'}</label>
-                        <select id="bk-area" value={areaId} onChange={(e) => { setSelectedSavedId(''); setAreaId(e.target.value) }} disabled={!areas.length}>
-                          <option value="">{bn ? 'এলাকা বেছে নিন' : 'Select area'}</option>
-                          {areas.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                        <label htmlFor="bk-union">{bn ? 'ইউনিয়ন / ওয়ার্ড' : 'Union / Ward'}</label>
+                        <select id="bk-union" value={unionId} onChange={(e) => { setSelectedSavedId(''); setUnionId(e.target.value) }} disabled={!unions.length}>
+                          <option value="">{bn ? 'ইউনিয়ন / ওয়ার্ড বেছে নিন' : 'Select union / ward'}</option>
+                          {unions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
                         </select>
                       </div>
+                    </div>
+
+                    <div className="bk-field">
+                      <label htmlFor="bk-area">{bn ? 'এলাকা' : 'Area / Locality'}</label>
+                      <select id="bk-area" value={areaId} onChange={(e) => { setSelectedSavedId(''); setAreaId(e.target.value) }} disabled={!areas.length}>
+                        <option value="">{bn ? 'এলাকা বেছে নিন' : 'Select area'}</option>
+                        {areas.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                      </select>
                     </div>
 
                     <div className="bk-row-2">
