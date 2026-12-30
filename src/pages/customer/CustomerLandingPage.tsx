@@ -28,6 +28,7 @@ import {
   formatExperience,
   formatMoney,
   initialsOf,
+  resolveCategoryIcon,
   resolveCategoryTone,
   type CoverageDivision,
   type HomepageMeta,
@@ -119,7 +120,15 @@ export default function CustomerLandingPage() {
       .catch(() => {})
 
     cachedGet<Page<PopularCatalogItem>>('/services/catalog', { size: 8, sort: 'POPULARITY' }, 60_000)
-      .then(({ data }) => { if (live) setPopularServices(data.content) })
+      .then(({ data }) => {
+        if (!live) return
+        setPopularServices(data.content)
+        // Amazon/Daraz-style background pre-warm of the top 4 service detail pages.
+        const locId = localStorage.getItem('bb_district_id') || localStorage.getItem('bb_division_id') || ''
+        data.content.slice(0, 4).forEach((svc) => {
+          prefetchGet(`/services/${svc.id}/details`, locId ? { locationId: locId } : undefined, 2 * 60_000)
+        })
+      })
       .catch(() => {})
       .finally(() => { if (live) setPopularLoading(false) })
 
@@ -170,10 +179,12 @@ export default function CustomerLandingPage() {
   }, [divisionId, districtId])
 
   useEffect(() => {
+    const selectedLocation = districtId || divisionId
+    if (!selectedLocation) return
     let live = true
     cachedGet<PublicProvider[]>('/providers/featured', {
       limit: 6,
-      ...((districtId || divisionId) ? { locationId: districtId || divisionId } : {}),
+      locationId: selectedLocation,
     }, 60_000)
       .then(({ data }) => { if (live) setProviders(data) })
       .catch(() => { if (live) setProviders([]) })
@@ -354,6 +365,7 @@ export default function CustomerLandingPage() {
                 >
                   {displayCategories.map((cat) => {
                     const tone = resolveCategoryTone(cat.slug, cat.iconKey)
+                    const CatIcon = resolveCategoryIcon(cat.slug, cat.iconKey)
                     return (
                       <button
                         key={cat.id}
@@ -361,17 +373,21 @@ export default function CustomerLandingPage() {
                         className="hp-cat-card"
                         onClick={() => handleCategoryClick(cat)}
                       >
-                        {cat.imageUrl?.startsWith('https://') && <span
+                        <span
                           className="hp-cat-card-icon"
                           style={{ background: tone.bg, color: tone.fg }}
                         >
+                          {cat.imageUrl?.startsWith('https://') ? (
                             <img
                               src={cloudinaryUrl(cat.imageUrl, { width: 96, height: 96, crop: 'fill' })}
                               alt=""
                               loading="lazy"
                               decoding="async"
                             />
-                        </span>}
+                          ) : (
+                            <CatIcon size={25} strokeWidth={1.9} />
+                          )}
+                        </span>
                         <b>{cat.name}</b>
                       </button>
                     )
@@ -542,6 +558,8 @@ export default function CustomerLandingPage() {
                         className={`hp-svc-card${svc.imageUrl?.startsWith('https://') ? ' has-image' : ''}`}
                         to={`/services/${svc.id}${(districtId || divisionId) ? `?locationId=${districtId || divisionId}` : ''}`}
                         onMouseEnter={() => prefetchGet(`/services/${svc.id}/details`, (districtId || divisionId) ? { locationId: districtId || divisionId } : undefined, 120_000)}
+                        onFocus={() => prefetchGet(`/services/${svc.id}/details`, (districtId || divisionId) ? { locationId: districtId || divisionId } : undefined, 120_000)}
+                        onTouchStart={() => prefetchGet(`/services/${svc.id}/details`, (districtId || divisionId) ? { locationId: districtId || divisionId } : undefined, 120_000)}
                       >
                         {svc.imageUrl?.startsWith('https://') ? (
                           <div className="hp-svc-thumb">

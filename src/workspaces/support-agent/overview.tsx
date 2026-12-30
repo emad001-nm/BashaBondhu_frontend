@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AlertCircle, ArrowRight, CheckCircle2, Clock3, Headphones, ListChecks, MessageSquareText, RefreshCw, Timer, TrendingUp, UserRoundCheck } from 'lucide-react'
-import { api, messageForError } from '../../api'
+import { api, cachedGet, messageForError, readCachedSync } from '../../api'
 import './overview.css'
 
 type SupportOverview = {
@@ -24,25 +24,29 @@ function duration(minutes: number | null) {
 }
 
 export default function SupportAgentOverview({ user, onNavigate }: Props) {
-  const [data, setData] = useState<SupportOverview | null>(null)
-  const [busy, setBusy] = useState(true)
+  const [data, setData] = useState<SupportOverview | null>(() => readCachedSync<SupportOverview>('/support-agent/overview'))
+  const [busy, setBusy] = useState(() => !readCachedSync<SupportOverview>('/support-agent/overview'))
   const [error, setError] = useState('')
 
-  const load = useCallback(async () => {
-    setBusy(true)
+  const load = useCallback(async (force = false) => {
+    if (force || !readCachedSync<SupportOverview>('/support-agent/overview')) setBusy(true)
     setError('')
     try {
-      const response = await api.get<SupportOverview>('/support-agent/overview')
+      const response = force
+        ? await api.get<SupportOverview>('/support-agent/overview')
+        : await cachedGet<SupportOverview>('/support-agent/overview', undefined, 30_000)
       setData(response.data)
     } catch (failure) {
-      setData(null)
-      setError(messageForError(failure))
+      if (force || !readCachedSync<SupportOverview>('/support-agent/overview')) {
+        setData(null)
+        setError(messageForError(failure))
+      }
     } finally {
       setBusy(false)
     }
   }, [])
 
-  useEffect(() => { void load() }, [load])
+  useEffect(() => { void load(false) }, [load])
 
   const metrics = [
     { label: 'Open tickets', value: data?.openTickets, note: 'Waiting for a response', icon: <Headphones/>, tone: 'blue' },
@@ -57,9 +61,9 @@ export default function SupportAgentOverview({ user, onNavigate }: Props) {
   return <section className="support-overview">
     <header className="support-overview-heading">
       <div><span className="eyebrow">SUPPORT / OVERVIEW</span><h1>Good to see you, {user.fullName.split(' ')[0]}.</h1><p>Your current ticket workload, response pace and resolved cases.</p></div>
-      <button className="button button-quiet" type="button" onClick={() => void load()} disabled={busy}><RefreshCw size={14}/>{busy ? 'Updating…' : 'Refresh'}</button>
+      <button className="button button-quiet" type="button" onClick={() => void load(true)} disabled={busy}><RefreshCw size={14}/>{busy ? 'Updating…' : 'Refresh'}</button>
     </header>
-    {error && <div className="support-overview-error" role="alert"><AlertCircle size={16}/><span>{error}</span><button type="button" onClick={() => void load()}>Try again</button></div>}
+    {error && <div className="support-overview-error" role="alert"><AlertCircle size={16}/><span>{error}</span><button type="button" onClick={() => void load(true)}>Try again</button></div>}
     <section className="support-overview-section">
       <header><div><h2>My ticket workload</h2><p>Counts and timing use tickets currently assigned to your account.</p></div><span className="support-overview-live"><i/>LIVE DATA</span></header>
       <div className="support-overview-grid">{metrics.map(metric => <article className="support-overview-card" key={metric.label}>

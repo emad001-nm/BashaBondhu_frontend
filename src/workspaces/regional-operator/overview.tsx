@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Activity, AlertTriangle, CalendarClock, CheckCircle2, MapPin, RefreshCw, Users, Waypoints } from 'lucide-react'
-import { api } from '../../api'
+import { api, cachedGet, readCachedSync } from '../../api'
 import './overview.css'
 
 type Overview={assignedDivisions:string[];assignedDistricts:string[];activeServiceAreas:number;availableProviders:number;pendingBookings:number;completedBookings:number;openComplaints:number;serviceCoveragePercent:number;assignedLocationCount:number}
@@ -15,13 +15,13 @@ const cards=[
 const errorText=(failure:unknown)=>((failure as {response?:{data?:{message?:string}}})?.response?.data?.message)||'Regional overview could not be loaded.'
 
 export default function RegionalOperatorOverview({user,onNavigate}:Props){
- const [data,setData]=useState<Overview|null>(null);const [busy,setBusy]=useState(true);const [error,setError]=useState('')
- const load=useCallback(async()=>{setBusy(true);setError('');try{const response=await api.get<Overview>('/regional-operator/overview');setData(response.data)}catch(failure){setData(null);setError(errorText(failure))}finally{setBusy(false)}},[])
- useEffect(()=>{void load()},[load])
+ const [data,setData]=useState<Overview|null>(()=>readCachedSync<Overview>('/regional-operator/overview'));const [busy,setBusy]=useState(()=>!readCachedSync<Overview>('/regional-operator/overview'));const [error,setError]=useState('')
+ const load=useCallback(async(force=false)=>{if(force||!readCachedSync<Overview>('/regional-operator/overview'))setBusy(true);setError('');try{const response=force?await api.get<Overview>('/regional-operator/overview'):await cachedGet<Overview>('/regional-operator/overview',undefined,30_000);setData(response.data)}catch(failure){if(force||!readCachedSync<Overview>('/regional-operator/overview')){setData(null);setError(errorText(failure))}}finally{setBusy(false)}},[])
+ useEffect(()=>{void load(false)},[load])
  const locations=data?[...data.assignedDivisions,...data.assignedDistricts]:[]
  return <main className="regional-overview">
-  <header className="regional-overview-heading"><div><span className="regional-overview-eyebrow">REGIONAL OPERATIONS / OVERVIEW</span><h1>Your regional snapshot</h1><p>Hi {user.fullName.split(' ')[0]}, here’s what is happening across your assigned locations.</p></div><button onClick={()=>void load()} disabled={busy}><RefreshCw size={15}/>{busy?'Refreshing':'Refresh'}</button></header>
-  {error&&<div className="regional-overview-error" role="alert">{error}<button onClick={()=>void load()}>Try again</button></div>}
+  <header className="regional-overview-heading"><div><span className="regional-overview-eyebrow">REGIONAL OPERATIONS / OVERVIEW</span><h1>Your regional snapshot</h1><p>Hi {user.fullName.split(' ')[0]}, here’s what is happening across your assigned locations.</p></div><button onClick={()=>void load(true)} disabled={busy}><RefreshCw size={15}/>{busy?'Refreshing':'Refresh'}</button></header>
+  {error&&<div className="regional-overview-error" role="alert">{error}<button onClick={()=>void load(true)}>Try again</button></div>}
   <section className="regional-scope-card"><span className="regional-scope-icon"><MapPin size={18}/></span><div className="regional-scope-copy"><strong>Assigned locations</strong><p>{data&&locations.length?locations.join(' · '):busy?'Loading assigned areas…':'No locations are assigned to this account yet.'}</p>{data&&<small>{data.assignedDivisions.length} divisions · {data.assignedDistricts.length} districts</small>}</div><button onClick={()=>onNavigate('locations')}>View locations</button></section>
   <div className="regional-section-heading"><div><h2>Operations at a glance</h2><p>Live totals for your assigned service area</p></div><span className="regional-live"><i/> CONNECTED DATA</span></div>
   <section className="regional-metrics">{cards.map(card=>{const Icon=card.icon;return <button className="regional-metric-card" key={card.label} onClick={()=>onNavigate(card.key)}><span className={`regional-metric-icon ${card.color}`}><Icon size={17}/></span><span className="regional-metric-label">{card.label}</span><strong>{busy?'—':data?card.value(data):'—'}</strong><small>{data?card.note(data):busy?'Loading regional data':'Unavailable'}</small></button>})}</section>

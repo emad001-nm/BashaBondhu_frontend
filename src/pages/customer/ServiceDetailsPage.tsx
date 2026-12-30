@@ -14,7 +14,7 @@ import {
   Star,
   XCircle,
 } from 'lucide-react'
-import { cachedGet, readCachedSync, type PublicLocation } from '../../api'
+import { cachedGet, prefetchGet, readCachedSync, type PublicLocation } from '../../api'
 import CustomerAuthModal from './CustomerAuthModal'
 import CustomerHeader from './CustomerHeader'
 import CustomerFooter from './CustomerFooter'
@@ -24,6 +24,7 @@ import {
   formatExperience,
   formatMoney,
   initialsOf,
+  resolveCategoryIcon,
   type HomepageMeta,
   type PublicProvider,
 } from './homepageData'
@@ -188,7 +189,7 @@ export default function ServiceDetailsPage() {
         lang={lang}
         onToggleLang={() => setLang((c) => (c === 'en' ? 'bn' : 'en'))}
         divisions={divisions}
-        divisionId={locationId}
+        divisionId={selectedDivisionId}
         onChangeDivision={changeLocation}
         onOpenAuth={(mode) => setAuthMode(mode)}
         announcements={meta?.announcements || []}
@@ -209,9 +210,17 @@ export default function ServiceDetailsPage() {
             {/* Top Split Hero Card */}
             <header className="sd-hero-card">
               <div className="sd-hero-media">
-                {data.imageUrl?.startsWith('https://') && (
-                  <img src={cloudinaryUrl(data.imageUrl, { width: 720, height: 480, crop: 'fill' })} alt={data.name} />
-                )}
+                {data.imageUrl?.startsWith('https://') ? (
+                  <img src={cloudinaryUrl(data.imageUrl, { width: 720, height: 480, crop: 'fill' })} alt={data.name} decoding="async" />
+                ) : (() => {
+                  const FallbackIcon = resolveCategoryIcon(data.categorySlug, data.iconKey)
+                  return (
+                    <span className="sd-hero-fallback">
+                      <FallbackIcon size={44} strokeWidth={1.6} />
+                      <small>{data.categoryName}</small>
+                    </span>
+                  )
+                })()}
               </div>
 
               <div className="sd-hero-info">
@@ -501,7 +510,7 @@ export default function ServiceDetailsPage() {
                         {data.availableProviders.map((pro) => (
                           <article key={pro.id} className="sd-pro-card">
                             <span className="bb-pro-avatar">
-                              {pro.photoUrl ? <img src={cloudinaryUrl(pro.photoUrl, { width: 120, height: 120, crop: 'fill', gravity: 'face' })} alt={pro.displayName} /> : initialsOf(pro.displayName)}
+                              {pro.photoUrl ? <img src={cloudinaryUrl(pro.photoUrl, { width: 120, height: 120, crop: 'fill', gravity: 'face' })} alt={pro.displayName} loading="lazy" decoding="async" /> : initialsOf(pro.displayName)}
                             </span>
                             <div>
                               <div className="bb-pro-name-row">
@@ -510,7 +519,13 @@ export default function ServiceDetailsPage() {
                               </div>
                               <small>{formatExperience(pro.experienceMonths, lang, pro.yearsOfExperience)} · {pro.completedJobs} {bn ? 'কাজ' : 'jobs'}</small>
                             </div>
-                            <Link className="bb-btn bb-btn-outline bb-btn-sm" to={`/providers/${pro.id}`}>
+                            <Link
+                              className="bb-btn bb-btn-outline bb-btn-sm"
+                              to={`/providers/${pro.id}`}
+                              onMouseEnter={() => prefetchGet(`/providers/${pro.id}/profile`, undefined, 2 * 60_000)}
+                              onFocus={() => prefetchGet(`/providers/${pro.id}/profile`, undefined, 2 * 60_000)}
+                              onTouchStart={() => prefetchGet(`/providers/${pro.id}/profile`, undefined, 2 * 60_000)}
+                            >
                               {bn ? 'প্রোফাইল' : 'View'}
                             </Link>
                           </article>

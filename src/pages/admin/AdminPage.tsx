@@ -1,9 +1,14 @@
 import { lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
 import { Activity, ArrowDown, ArrowRight, ArrowUpRight, BadgeCheck, Bell, BriefcaseBusiness, Camera, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, LayoutDashboard, LogOut, Menu, Search, Settings, Shield, SlidersHorizontal, Users, X } from 'lucide-react'
-import { api, messageForError, readFreshLoginUser, type Account, type AccountInsights, type AccountStatus, type AuditRecord, type Overview, type Page, type Role } from '../../api'
+import { api, cachedGet, clearPublicGetCache, messageForError, readCachedSync, readFreshLoginUser, type Account, type AccountInsights, type AccountStatus, type AuditRecord, type Overview, type Page, type Role } from '../../api'
 import { DashboardAppearancePanel, useDashboardPreferences } from '../../DashboardAppearance'
 import AdminLoadingScreen from './AdminLoadingScreen'
+import '../../support.css'
+import '../../reports.css'
+import '../../audit.css'
+import '../../system-settings.css'
+import '../../access.css'
 import './loading-states.css'
 import './admin-polish.css'
 const ManagerManagementPage = lazy(() => import('./ManagerManagementPage'))
@@ -105,7 +110,7 @@ export function App() {
   const session = useSession()
   return <Routes>
     <Route path="/admin/login" element={<Navigate to="/login" replace />} />
-    <Route path="/admin/*" element={session.loading ? <ScreenLoading /> : session.user && (session.user.role === 'ADMIN' || session.user.permissions.length > 0) ? <AdminShell user={session.user} onLogout={() => { sessionStorage.removeItem('bb_access_token'); session.setUser(null) }} /> : <Navigate to="/admin/login" replace />} />
+    <Route path="/admin/*" element={session.loading ? <ScreenLoading /> : session.user && (session.user.role === 'ADMIN' || session.user.permissions.length > 0) ? <AdminShell user={session.user} onLogout={() => { sessionStorage.removeItem('bb_access_token'); clearPublicGetCache(); session.setUser(null) }} /> : <Navigate to="/admin/login" replace />} />
     <Route path="*" element={<Navigate to="/admin" replace />} />
   </Routes>
 }
@@ -180,24 +185,29 @@ function AdminShell({ user, onLogout }: { user: SessionUser; onLogout: () => voi
 }
 
 function OverviewPage({ user }: { user: SessionUser }) {
-  const [data, setData] = useState<Overview | null>(null)
+  const [data, setData] = useState<Overview | null>(() => readCachedSync<Overview>('/admin/overview'))
   const [error, setError] = useState('')
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(() => !readCachedSync<Overview>('/admin/overview'))
   const [tab, setTab] = useState<'overview'|'people'|'operations'|'finance'|'platform'>('overview')
-  async function load() {
-    setLoading(true)
+  async function load(force = false) {
+    if (force || !data) setLoading(true)
     setError('')
-    try { const response = await api.get<Overview>('/admin/overview', { timeout: 20_000 }); setData(response.data) }
-    catch (failure) { setError(messageForError(failure)) }
+    try {
+      const response = force
+        ? await api.get<Overview>('/admin/overview', { timeout: 20_000 })
+        : await cachedGet<Overview>('/admin/overview', undefined, 30_000)
+      setData(response.data)
+    }
+    catch (failure) { if (!data) setError(messageForError(failure)) }
     finally { setLoading(false) }
   }
-  useEffect(() => { void load() }, [])
+  useEffect(() => { void load(false) }, [])
   const totalUsers = data ? data.users.customers + data.users.providers + data.users.managers + data.users.regionalOperators + data.users.supportAgents : 0
   const tabs = [{id:'overview',label:'Overview'},{id:'people',label:'People & access'},{id:'operations',label:'Operations'},{id:'finance',label:'Finance'},{id:'platform',label:'Platform'}] as const
   return <main className="page-content">
     <div className="dashboard-welcome"><div><span className="eyebrow">ADMINISTRATION / OVERVIEW</span><h1>Welcome back, {user.fullName.split(' ')[0]}.</h1><p>Your BashaBondhu workspace overview and today’s priorities.</p></div><div className="heading-date"><Clock3 size={15}/>{new Intl.DateTimeFormat('en-GB',{dateStyle:'long',timeZone:'Asia/Dhaka'}).format(new Date())}</div></div>
     <nav className="dashboard-tabs" aria-label="Dashboard sections">{tabs.map(item=><button key={item.id} className={tab===item.id?'dashboard-tab active':'dashboard-tab'} aria-current={tab===item.id?'page':undefined} onClick={()=>setTab(item.id)}>{item.label}</button>)}</nav>
-    {loading ? <OverviewLoading/> : error ? <ErrorState message={error} onRetry={()=>void load()}/> : <>
+    {loading ? <OverviewLoading/> : error ? <ErrorState message={error} onRetry={()=>void load(true)}/> : <>
       {(tab==='overview'||tab==='people')&&<>
       <DashboardSection title="User statistics" detail="Accounts by role and verification status">
         <MetricCard label="Total customers" value={data?.users.customers} icon={<Users size={17}/>} tone="navy"/>

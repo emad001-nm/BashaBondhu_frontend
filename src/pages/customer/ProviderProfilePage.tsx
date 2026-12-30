@@ -206,7 +206,7 @@ export default function ProviderProfilePage() {
             <header className="pp-hero-card">
               <div className="pp-photo-wrap">
                 {data.photoUrl ? (
-                  <img src={cloudinaryUrl(data.photoUrl, { width: 260, height: 260, crop: 'fill', gravity: 'face' })} alt={data.displayName} />
+                  <img src={cloudinaryUrl(data.photoUrl, { width: 260, height: 260, crop: 'fill', gravity: 'face' })} alt={data.displayName} decoding="async" />
                 ) : (
                   <span>{initialsOf(data.displayName)}</span>
                 )}
@@ -560,7 +560,7 @@ export default function ProviderProfilePage() {
             <button type="button" className="bb-modal-close" aria-label="Close preview" onClick={() => setLightbox(null)}>
               <X size={18} />
             </button>
-            <img src={lightbox.imageUrl} alt={lightbox.caption || 'Portfolio preview'} />
+            <img src={cloudinaryUrl(lightbox.imageUrl, { width: 1200, crop: 'limit' })} alt={lightbox.caption || 'Portfolio preview'} decoding="async" />
             {lightbox.caption && <p>{lightbox.caption}</p>}
           </div>
         </div>

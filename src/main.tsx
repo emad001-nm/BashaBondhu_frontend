@@ -4,11 +4,6 @@ import { BrowserRouter } from 'react-router-dom'
 import { prefetchGet } from './api'
 import { App } from './App'
 import './styles.css'
-import './support.css'
-import './reports.css'
-import './audit.css'
-import './system-settings.css'
-import './access.css'
 
 // Warm public data before React mounts. On a cold visit this lets API latency
 // overlap with app startup and the lazy customer page chunk download.
@@ -26,13 +21,18 @@ if (routePath === '/') {
   prefetchGet('/services/catalog', { size: 8, sort: 'POPULARITY' }, 60_000)
   prefetchGet('/public/homepage-meta', undefined, 2 * 60_000)
   const locationId = localStorage.getItem('bb_district_id') || localStorage.getItem('bb_division_id') || ''
-  prefetchGet('/providers/featured', { limit: 6, ...(locationId ? { locationId } : {}) }, 60_000)
+  if (locationId) {
+    prefetchGet('/providers/featured', { limit: 6, locationId }, 60_000)
+  }
 } else if (routePath === '/services') {
   const divisionId = routeParams.get('divisionId') || localStorage.getItem('bb_division_id') || ''
-  const districtId = routeParams.get('districtId') || ''
-  const locationId = districtId || divisionId
+  const districtId = routeParams.has('districtId') ? routeParams.get('districtId') || '' : localStorage.getItem('bb_district_id') || ''
+  const upazilaId = routeParams.get('upazilaId') || ''
+  const unionWardId = routeParams.get('unionWardId') || ''
+  const areaId = routeParams.get('areaId') || ''
+  const locationId = areaId || unionWardId || upazilaId || districtId || divisionId
   prefetchGet('/services/catalog', {
-    ...(routeParams.get('q') ? { q: routeParams.get('q')! } : {}),
+    ...(routeParams.get('q')?.trim() ? { q: routeParams.get('q')!.trim() } : {}),
     ...(routeParams.get('category') ? { category: routeParams.get('category')! } : {}),
     ...(routeParams.get('subcategory') ? { subcategory: routeParams.get('subcategory')! } : {}),
     ...(locationId ? { locationId } : {}),
@@ -44,6 +44,16 @@ if (routePath === '/') {
     page: 0,
     size: 12,
   }, 60_000)
+} else if (routePath.startsWith('/services/')) {
+  const serviceId = routePath.slice('/services/'.length).split('/')[0]
+  if (serviceId && serviceId !== 'catalog') {
+    const locationId = routeParams.get('locationId') || localStorage.getItem('bb_division_id') || ''
+    prefetchGet(`/services/${serviceId}/details`, locationId ? { locationId } : undefined, 2 * 60_000)
+    if (locationId) {
+      prefetchGet(`/locations/${locationId}/path`, undefined, 10 * 60_000)
+    }
+    prefetchGet('/public/homepage-meta', undefined, 2 * 60_000)
+  }
 }
 
 ReactDOM.createRoot(document.getElementById('root')!).render(

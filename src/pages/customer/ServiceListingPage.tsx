@@ -16,7 +16,7 @@ import CustomerAuthModal from './CustomerAuthModal'
 import CustomerHeader from './CustomerHeader'
 import CustomerFooter from './CustomerFooter'
 import bannerHouseImg from '../../assets/promo-house.webp'
-import { cloudinaryUrl, formatMoney, type HomepageMeta, type PublicCategory } from './homepageData'
+import { cloudinaryUrl, formatMoney, resolveCategoryIcon, type HomepageMeta, type PublicCategory } from './homepageData'
 import type { SiteLanguage } from './homepageI18n'
 import './service-listing.css'
 
@@ -75,17 +75,17 @@ export default function ServiceListingPage() {
   const [filtersOpen, setFiltersOpen] = useState(false)
 
   const [query, setQuery] = useState(() => params.get('q') || '')
-  const [debouncedQuery, setDebouncedQuery] = useState(query)
+  const [debouncedQuery, setDebouncedQuery] = useState(() => query.trim())
   const [category, setCategory] = useState(() => params.get('category') || '')
   const [subcategory, setSubcategory] = useState(() => params.get('subcategory') || '')
   const [divisionId, setDivisionId] = useState(() => params.get('divisionId') || localStorage.getItem('bb_division_id') || '')
-  const [districtId, setDistrictId] = useState(() => params.get('districtId') || '')
+  const [districtId, setDistrictId] = useState(() => params.has('districtId') ? params.get('districtId') || '' : localStorage.getItem('bb_district_id') || '')
   const [upazilaId, setUpazilaId] = useState(() => params.get('upazilaId') || '')
   const [unionWardId, setUnionWardId] = useState(() => params.get('unionWardId') || '')
   const [areaId, setAreaId] = useState(() => params.get('areaId') || '')
-  // Customer searches should show only locations with active service coverage
-  // by default. Users can turn this off to inspect unavailable/coming-soon areas.
-  const [availableOnly, setAvailableOnly] = useState(() => params.has('availableOnly') ? params.get('availableOnly') === 'true' : true)
+  // Show the full catalog by default, including services outside current
+  // coverage. Customers can opt into filtering to bookable services.
+  const [availableOnly, setAvailableOnly] = useState(() => params.get('availableOnly') === 'true')
   const [minPrice, setMinPrice] = useState(() => params.get('minPrice') || '')
   const [maxPrice, setMaxPrice] = useState(() => params.get('maxPrice') || '')
   const [priceDraftMin, setPriceDraftMin] = useState(() => Number(params.get('minPrice') || 0))
@@ -97,7 +97,9 @@ export default function ServiceListingPage() {
 
   const [allCategories, setAllCategories] = useState<PublicCategory[]>(() => readCachedSync<PublicCategory[]>('/categories') || [])
   const [divisions, setDivisions] = useState<PublicLocation[]>(() => readCachedSync<PublicLocation[]>('/locations', { level: 'DIVISION' }) || [])
-  const shownDivisions = useMemo(() => divisions.filter((item) => !availableOnly || item.serviceStatus === 'ACTIVE' || item.id === divisionId), [divisions, availableOnly, divisionId])
+  // Keep every division selectable. Availability limits service results, not
+  // which locations customers can browse or inspect.
+  const shownDivisions = divisions
   const [allDistricts, setAllDistricts] = useState<PublicLocation[]>(() => readCachedSync<PublicLocation[]>('/locations', { level: 'DISTRICT' }) || [])
   const districts = useMemo(() => allDistricts.filter((district) => district.parentId === divisionId), [allDistricts, divisionId])
   const shownDistricts = useMemo(() => districts.filter((item) => !availableOnly || item.serviceStatus === 'ACTIVE' || item.id === districtId), [districts, availableOnly, districtId])
@@ -121,14 +123,15 @@ export default function ServiceListingPage() {
     const nextUpazilaId = params.get('upazilaId') || ''
     const nextUnionWardId = params.get('unionWardId') || ''
     const nextAreaId = params.get('areaId') || ''
-    const nextAvailableOnly = params.has('availableOnly') ? params.get('availableOnly') === 'true' : true
+    const nextAvailableOnly = params.get('availableOnly') === 'true'
     const nextMinPrice = params.get('minPrice') || ''
     const nextMaxPrice = params.get('maxPrice') || ''
     const nextMinRating = params.get('minRating') || ''
     const nextSort = (params.get('sort') as CatalogSort) || 'POPULARITY'
 
     setQuery(current => current === nextQuery ? current : nextQuery)
-    setDebouncedQuery(current => current === nextQuery ? current : nextQuery)
+    const nextDebouncedQuery = nextQuery.trim()
+    setDebouncedQuery(current => current === nextDebouncedQuery ? current : nextDebouncedQuery)
     setCategory(current => current === nextCategory ? current : nextCategory)
     setSubcategory(current => current === nextSubcategory ? current : nextSubcategory)
     setDivisionId(current => current === nextDivisionId ? current : nextDivisionId)
@@ -166,7 +169,7 @@ export default function ServiceListingPage() {
     ...(debouncedQuery ? { q: debouncedQuery } : {}),
     ...(category ? { category } : {}),
     ...(subcategory ? { subcategory } : {}),
-    ...(districtId || divisionId ? { locationId: districtId || divisionId } : {}),
+    ...((areaId || unionWardId || upazilaId || districtId || divisionId) ? { locationId: areaId || unionWardId || upazilaId || districtId || divisionId } : {}),
     availableOnly,
     ...(minPrice !== '' ? { minPrice: Number(minPrice) } : {}),
     ...(maxPrice !== '' ? { maxPrice: Number(maxPrice) } : {}),
@@ -203,18 +206,6 @@ export default function ServiceListingPage() {
     })
     return () => { live = false }
   }, [])
-
-  useEffect(() => {
-    if (!divisions.length) return
-    const selectedDivision = divisions.find((division) => division.id === divisionId)
-    if (selectedDivision && (!availableOnly || selectedDivision.serviceStatus === 'ACTIVE')) return
-    const activeDivision = divisions.find((division) => division.serviceStatus === 'ACTIVE')
-    if (activeDivision) {
-      setDivisionId(activeDivision.id)
-      setDistrictId(''); setUpazilaId(''); setUnionWardId(''); setAreaId('')
-      setPage(0)
-    }
-  }, [divisions, divisionId, availableOnly])
 
   useEffect(() => {
     let live = true
@@ -318,7 +309,7 @@ export default function ServiceListingPage() {
     if (upazilaId) next.set('upazilaId', upazilaId)
     if (unionWardId) next.set('unionWardId', unionWardId)
     if (areaId) next.set('areaId', areaId)
-    if (!availableOnly) next.set('availableOnly', 'false')
+    if (availableOnly) next.set('availableOnly', 'true')
     if (minPrice) next.set('minPrice', minPrice)
     if (maxPrice) next.set('maxPrice', maxPrice)
     if (minRating) next.set('minRating', minRating)
@@ -358,6 +349,13 @@ export default function ServiceListingPage() {
         setItems(data.content)
         setTotalElements(data.totalElements)
         setTotalPages(data.totalPages)
+        // Prefetch the next catalog page & top 3 service detail views for instant Amazon/Daraz-style clicks.
+        if (page + 1 < data.totalPages) {
+          prefetchGet('/services/catalog', { ...reqParams, page: page + 1 }, 60_000)
+        }
+        data.content.slice(0, 3).forEach((svc) => {
+          prefetchGet(`/services/${svc.id}/details`, effectiveLocationId ? { locationId: effectiveLocationId } : undefined, 2 * 60_000)
+        })
       })
       .catch(() => {
         if (live && !cached) {
@@ -706,6 +704,7 @@ export default function ServiceListingPage() {
                     {items.map((item) => {
                       const avail = availBadge(item)
                       const durationLabel = formatDuration(item.estimatedMinutes, bn)
+                      const ServiceIcon = resolveCategoryIcon(item.categorySlug, item.iconKey)
                       const priceText =
                         item.pricingMethod === 'QUOTATION_REQUIRED'
                           ? (bn ? 'কোটেশন প্রয়োজন' : 'Quote required')
@@ -719,14 +718,23 @@ export default function ServiceListingPage() {
 
                       return (
                         <article key={item.id} className={`sl-card${item.imageUrl?.startsWith('https://') ? ' has-image' : ''}`}>
-                          {item.imageUrl?.startsWith('https://') && <Link
+                          <Link
                             to={`/services/${item.id}${effectiveLocationId ? `?locationId=${encodeURIComponent(effectiveLocationId)}` : ''}`}
                             className="sl-media"
                             aria-label={item.name}
                             onMouseEnter={() => prefetchGet(`/services/${item.id}/details`, effectiveLocationId ? { locationId: effectiveLocationId } : undefined, 120_000)}
+                            onFocus={() => prefetchGet(`/services/${item.id}/details`, effectiveLocationId ? { locationId: effectiveLocationId } : undefined, 120_000)}
+                            onTouchStart={() => prefetchGet(`/services/${item.id}/details`, effectiveLocationId ? { locationId: effectiveLocationId } : undefined, 120_000)}
                           >
-                            <img src={cloudinaryUrl(item.imageUrl, { width: 640, height: 380, crop: 'fill' })} alt={item.name} loading="lazy" decoding="async" />
-                          </Link>}
+                            {item.imageUrl?.startsWith('https://') ? (
+                              <img src={cloudinaryUrl(item.imageUrl, { width: 640, height: 380, crop: 'fill' })} alt={item.name} loading="lazy" decoding="async" />
+                            ) : (
+                              <span className="sl-icon-tile">
+                                <ServiceIcon size={28} strokeWidth={1.7} />
+                                <small>{item.categoryName}</small>
+                              </span>
+                            )}
+                          </Link>
 
                           <div className="sl-body">
                             <h2>{item.name}</h2>
@@ -770,6 +778,8 @@ export default function ServiceListingPage() {
                               className="sl-view-btn"
                               to={`/services/${item.id}${effectiveLocationId ? `?locationId=${encodeURIComponent(effectiveLocationId)}` : ''}`}
                               onMouseEnter={() => prefetchGet(`/services/${item.id}/details`, effectiveLocationId ? { locationId: effectiveLocationId } : undefined, 120_000)}
+                              onFocus={() => prefetchGet(`/services/${item.id}/details`, effectiveLocationId ? { locationId: effectiveLocationId } : undefined, 120_000)}
+                              onTouchStart={() => prefetchGet(`/services/${item.id}/details`, effectiveLocationId ? { locationId: effectiveLocationId } : undefined, 120_000)}
                             >
                               {bn ? 'বিস্তারিত দেখুন' : 'View Details'}
                             </Link>

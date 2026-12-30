@@ -437,7 +437,7 @@ export default function BookingPage() {
                       <div className="bk-selected-preview">
                         <div className="bk-preview-thumb">
                           {selectedService?.imageUrl?.startsWith('https://') ? (
-                            <img src={cloudinaryUrl(selectedService.imageUrl, { width: 220, height: 160, crop: 'fill' })} alt={selectedService.name} />
+                            <img src={cloudinaryUrl(selectedService.imageUrl, { width: 220, height: 160, crop: 'fill' })} alt={selectedService.name} decoding="async" />
                           ) : (
                             <SelectedIcon size={28} />
                           )}

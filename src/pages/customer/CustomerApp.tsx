@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowRight, BadgeCheck, Bell, CalendarDays, Camera, ChevronDown, Clock3, House, LogOut, MapPin, Search, Settings, UserRound, UsersRound, Wrench, X, Menu, Heart, FileText, CreditCard, Star, BellRing, MessageSquareWarning, LifeBuoy, UserCog, LockKeyhole, MapPinned, LayoutDashboard, Shield } from 'lucide-react'
-import { api, cachedGet, messageForError, readFreshLoginUser, type Page, type PublicLocation, type LocationLevel, type BookingStatus, type AdminBooking, type BookingStatusHistory, type ServiceCategory } from '../../api'
+import { api, cachedGet, clearPublicGetCache, messageForError, readCachedSync, readFreshLoginUser, type Page, type PublicLocation, type LocationLevel, type BookingStatus, type AdminBooking, type BookingStatusHistory, type ServiceCategory } from '../../api'
 import { DashboardAppearancePanel, useDashboardPreferences } from '../../DashboardAppearance'
 
 type Customer = { id: string; fullName: string; email: string; phone?:string|null; photoUrl?:string|null; role: string; emailVerified: boolean }
@@ -47,7 +47,7 @@ export default function CustomerApp() {
   if (checking) return <main className="customer-loading"><span className="spinner"/>Loading your account…</main>
   if (location.pathname === '/customer/login') return <Navigate to="/login" replace/>
   if (!user || user.role !== 'CUSTOMER') return <Navigate to="/login" replace/>
-  return <CustomerWorkspace user={user} onUserUpdate={setUser} onLogout={() => { sessionStorage.removeItem('bb_access_token'); setUser(null) }}/>
+  return <CustomerWorkspace user={user} onUserUpdate={setUser} onLogout={() => { sessionStorage.removeItem('bb_access_token'); clearPublicGetCache(); setUser(null) }}/>
 }
 
 function CustomerWorkspace({ user, onUserUpdate, onLogout }: { user: Customer; onUserUpdate:(user:Customer)=>void; onLogout: () => void }) {
@@ -118,10 +118,10 @@ function CustomerWorkspace({ user, onUserUpdate, onLogout }: { user: Customer; o
 }
 
 function CustomerOverview({ user }: { user: Customer }) {
-  const [bookings,setBookings]=useState<BookingView[]>([])
-  const [bookingsLoading,setBookingsLoading]=useState(true)
+  const [bookings,setBookings]=useState<BookingView[]>(()=>readCachedSync<BookingView[]>('/bookings/mine')||[])
+  const [bookingsLoading,setBookingsLoading]=useState(()=>!readCachedSync<BookingView[]>('/bookings/mine'))
   const [bookingsError,setBookingsError]=useState('')
-  useEffect(()=>{let current=true;api.get<BookingView[]>('/bookings/mine').then(({data})=>{if(current)setBookings(data)}).catch(failure=>{if(current)setBookingsError(messageForError(failure))}).finally(()=>{if(current)setBookingsLoading(false)});return()=>{current=false}},[])
+  useEffect(()=>{let current=true;cachedGet<BookingView[]>('/bookings/mine',undefined,30_000).then(({data})=>{if(current)setBookings(data)}).catch(failure=>{if(current&&!readCachedSync<BookingView[]>('/bookings/mine'))setBookingsError(messageForError(failure))}).finally(()=>{if(current)setBookingsLoading(false)});return()=>{current=false}},[])
   const now=Date.now()
   const upcoming=bookings.filter(item=>new Date(item.scheduledAt).getTime()>=now&&!['COMPLETED','CUSTOMER_CONFIRMED','CLOSED','CANCELLED','REJECTED','EXPIRED'].includes(item.status)).sort((a,b)=>a.scheduledAt.localeCompare(b.scheduledAt))
   const recent=bookings.slice().sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)).slice(0,4)

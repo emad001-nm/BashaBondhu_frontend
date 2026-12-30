@@ -86,9 +86,23 @@ export function readCachedSync<T>(
   return null
 }
 
+const isPublicCacheableUrl = (url: string) => {
+  const path = url.split('?')[0].replace(/^\//, '')
+  return (
+    path.startsWith('categories') ||
+    path.startsWith('locations') ||
+    path === 'services' ||
+    path.startsWith('services/') ||
+    path.startsWith('public/') ||
+    path === 'providers/featured' ||
+    path === 'providers/search' ||
+    /^providers\/[^/]+\/(public|profile)$/.test(path)
+  )
+}
+
 /**
  * In-memory + sessionStorage GET cache with in-flight request deduplication
- * for public read endpoints. Makes navigation feel instant like Amazon/Daraz.
+ * for public read endpoints (and in-memory only for private workspace views).
  */
 export async function cachedGet<T>(
   url: string,
@@ -114,7 +128,9 @@ export async function cachedGet<T>(
       }
       const nextEntry = { data: res.data, expiresAt: Date.now() + ttlMs }
       getCache.set(key, nextEntry)
-      try { sessionStorage.setItem(SESSION_CACHE_PREFIX + key, JSON.stringify(nextEntry)) } catch { /* session storage is optional */ }
+      if (isPublicCacheableUrl(url)) {
+        try { sessionStorage.setItem(SESSION_CACHE_PREFIX + key, JSON.stringify(nextEntry)) } catch { /* session storage is optional */ }
+      }
       return { data: res.data }
     })
     .finally(() => {

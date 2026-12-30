@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Activity, ArrowRight, CalendarDays, CircleCheck, CircleDollarSign, Clock3, MapPinned, RefreshCw, ShieldAlert, Star, Users } from 'lucide-react'
-import { api, messageForError } from '../../api'
+import { api, cachedGet, messageForError, readCachedSync } from '../../api'
 import './overview.css'
 
 type OverviewData = {
@@ -25,16 +25,21 @@ type OverviewData = {
 }
 
 export default function ServiceManagerOverview({ user, onNavigate }: { user: { fullName: string }; onNavigate: (key: string) => void }) {
-  const [data, setData] = useState<OverviewData | null>(null)
-  const [busy, setBusy] = useState(true)
+  const [data, setData] = useState<OverviewData | null>(() => readCachedSync<OverviewData>('/service-manager/overview'))
+  const [busy, setBusy] = useState(() => !readCachedSync<OverviewData>('/service-manager/overview'))
   const [error, setError] = useState('')
-  async function load() {
-    setBusy(true)
-    try { const response = await api.get<OverviewData>('/service-manager/overview'); setData(response.data); setError('') }
-    catch (failure) { setError(messageForError(failure)) }
+  async function load(force = false) {
+    if (force || !data) setBusy(true)
+    try {
+      const response = force
+        ? await api.get<OverviewData>('/service-manager/overview')
+        : await cachedGet<OverviewData>('/service-manager/overview', undefined, 30_000)
+      setData(response.data); setError('')
+    }
+    catch (failure) { if (!data || force) setError(messageForError(failure)) }
     finally { setBusy(false) }
   }
-  useEffect(() => { void load() }, [])
+  useEffect(() => { void load(false) }, [])
   const cards = data ? [
     { label: 'Total bookings', value: data.totalBookings, icon: <CalendarDays/>, tone: 'blue' },
     { label: 'Pending bookings', value: data.pendingBookings, icon: <Clock3/>, tone: 'amber' },
@@ -55,9 +60,9 @@ export default function ServiceManagerOverview({ user, onNavigate }: { user: { f
   return <section className="manager-overview">
     <header className="manager-overview-heading">
       <div><span className="eyebrow">SERVICE MANAGER / OVERVIEW</span><h1>Good to see you, {user.fullName.split(' ')[0]}.</h1><p>Here is the latest activity across your assigned service scope.</p></div>
-      <button className="button button-quiet" onClick={() => void load()} disabled={busy}><RefreshCw size={14}/>{busy ? 'Updating…' : 'Refresh'}</button>
+      <button className="button button-quiet" onClick={() => void load(true)} disabled={busy}><RefreshCw size={14}/>{busy ? 'Updating…' : 'Refresh'}</button>
     </header>
-    {error && <div className="manager-overview-error" role="alert">{error}<button onClick={() => void load()}>Try again</button></div>}
+    {error && <div className="manager-overview-error" role="alert">{error}<button onClick={() => void load(true)}>Try again</button></div>}
     <div className="manager-scope-strip"><span className="manager-scope-icon"><MapPinned size={17}/></span><div className="manager-scope-copy"><b>Assigned service scope</b>{data ? <div className="manager-scope-tags"><span title={data.assignedDivisions.join(', ')}>{data.assignedDivisions.length} {data.assignedDivisions.length === 1 ? 'division' : 'divisions'}</span><span title={data.assignedCategories.join(', ')}>{data.assignedCategories.length} {data.assignedCategories.length === 1 ? 'category' : 'categories'}</span><span>{data.activeServiceAreas} active {data.activeServiceAreas === 1 ? 'area' : 'areas'}</span></div> : <small>Loading assigned regions and categories…</small>}</div></div>
     <section className="manager-section"><header><div><h2>Operations at a glance</h2><p>Bookings, people and service issues in your scope.</p></div><span className="manager-live"><i/>CONNECTED DATA</span></header>
       <div className="manager-metric-grid">{cards.map(card => <article className="manager-metric-card" key={card.label}><span className={`manager-metric-icon ${card.tone}`}>{card.icon}</span><div><small>{card.label}</small><strong>{busy ? '—' : card.value.toLocaleString('en-BD')}</strong></div></article>)}</div>
