@@ -1,0 +1,5 @@
+.admin-google-login-page .login-copy { margin-bottom: 28px; }
+.admin-google-button { min-height: 42px; display: flex; align-items: center; }
+.admin-google-note, .admin-google-status { color: #77869a; font-size: 11px; line-height: 1.6; margin: 18px 0; }
+.admin-google-login-page .unified-login-switch { display: inline-block; margin-top: 8px; }
+@media (max-width: 480px) { .admin-google-button > div { max-width: 100%; } }

@@ -6,6 +6,7 @@ import { api, cachedGet, clearPublicGetCache, messageForError, readCachedSync, r
 import { DashboardAppearancePanel, useDashboardPreferences } from '../DashboardAppearance'
 import { roleWorkspaceNavigation } from '../workspaces/shared/navigation'
 import { workspacePathForRole } from '../workspaces/shared/roles'
+import GoogleAuthButton from './customer/GoogleAuthButton'
 import ServiceManagerOverview from '../workspaces/service-manager/overview'
 import { ManagerBookingManagement, ManagerCategoryManagement, ManagerCustomerManagement, ManagerProviderManagement, ManagerServiceManagement } from '../workspaces/service-manager/operations'
 import { ManagerPricingManagement, ManagerQuotationMonitoring, ManagerScheduleManagement, ManagerServiceAreaManagement } from '../workspaces/service-manager/insights'
@@ -32,15 +33,24 @@ export function roleDestination(role: Role): string {
 
 export default function UnifiedLoginPage() {
   const navigate = useNavigate()
-  const [mode, setMode] = useState<'login' | 'register' | 'forgot' | 'reset'>(() => new URLSearchParams(window.location.search).get('mode') === 'register' ? 'register' : 'login')
+  const [mode, setMode] = useState<'login' | 'register' | 'forgot' | 'verify-otp' | 'reset'>(() => new URLSearchParams(window.location.search).get('mode') === 'register' ? 'register' : 'login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [resetToken, setResetToken] = useState('')
   const [fullName, setFullName] = useState('')
   const [phone, setPhone] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const [resendIn, setResendIn] = useState(0)
   const [checkingSession, setCheckingSession] = useState(Boolean(sessionStorage.getItem('bb_access_token')))
+
+  useEffect(() => {
+    if (mode !== 'verify-otp' || resendIn <= 0) return
+    const timer = window.setTimeout(() => setResendIn(seconds => Math.max(0, seconds - 1)), 1000)
+    return () => window.clearTimeout(timer)
+  }, [mode, resendIn])
 
   useEffect(() => {
     if (!sessionStorage.getItem('bb_access_token')) return
@@ -57,20 +67,43 @@ export default function UnifiedLoginPage() {
       setError('')
       setNotice('')
       try {
-        await api.post('/auth/password-reset/request', { email: email.trim() })
-        setMode('reset')
-        setNotice('If this email has an account, a 6-digit recovery code has been sent.')
+        const response = await api.post<{ message?: string }>('/auth/password-reset/request', { email: email.trim() })
+        setMode('verify-otp')
+        setResetToken('')
+        setPassword('')
+        setConfirmPassword('')
+        setResendIn(60)
+        setNotice(response.data?.message || 'If this email has an account, a 6-digit recovery code has been sent.')
+      } catch (failure) { setError(messageForError(failure)) }
+      finally { setBusy(false) }
+      return
+    }
+    if (mode === 'verify-otp') {
+      const form = new FormData(event.currentTarget)
+      const code = String(form.get('otp') || '').replace(/\D/g, '')
+      if (!/^[0-9]{6}$/.test(code)) { setError('Enter all 6 digits of the recovery code.'); return }
+      setBusy(true); setError(''); setNotice('')
+      try {
+        const response = await api.post<{ verified: boolean; resetToken: string }>('/auth/password-reset/verify', { email: email.trim(), otp: code })
+        if (response.data?.verified && response.data.resetToken) {
+          setResetToken(response.data.resetToken)
+          setPassword(''); setConfirmPassword('')
+          setMode('reset')
+          setNotice('Code verified. Create your new password below.')
+        } else {
+          setError('The recovery code is invalid or expired.')
+        }
       } catch (failure) { setError(messageForError(failure)) }
       finally { setBusy(false) }
       return
     }
     if (mode === 'reset') {
-      const form = new FormData(event.currentTarget)
-      const code = String(form.get('otp') || '')
+      if (password.length < 12 || password.length > 72) { setError('Password must be 12–72 characters.'); return }
+      if (password !== confirmPassword) { setError('Passwords do not match.'); return }
       setBusy(true); setError(''); setNotice('')
       try {
-        await api.post('/auth/password-reset/confirm', { email: email.trim(), otp: code, newPassword: password })
-        setMode('login'); setPassword(''); setNotice('Password updated. Sign in with your new password.')
+        await api.post('/auth/password-reset/confirm', { email: email.trim(), resetToken, newPassword: password })
+        setMode('login'); setResetToken(''); setPassword(''); setConfirmPassword(''); setResendIn(0); setNotice('Password updated. Sign in with your new password.')
       } catch (failure) { setError(messageForError(failure)) }
       finally { setBusy(false) }
       return
@@ -93,25 +126,43 @@ export default function UnifiedLoginPage() {
     }
   }
 
+  async function signInWithGoogle(idToken: string) {
+    setBusy(true); setError(''); setNotice('')
+    sessionStorage.removeItem('bb_access_token')
+    try {
+      const response = await api.post<AuthResponse>('/auth/google', { idToken })
+      sessionStorage.setItem('bb_access_token', response.data.accessToken)
+      saveFreshLoginUser(response.data.accessToken, response.data.user)
+      navigate(roleDestination(response.data.user.role), { replace: true })
+    } catch (failure) {
+      setError(messageForError(failure))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return <>
   <main className="login-page unified-login-page" aria-busy={busy || checkingSession}>
     <section className="login-panel unified-login-panel">
       <a className="brand brand-login" href="/login"><span className="brand-mark">B</span><span>Basha<span>Bondhu</span></span></a>
-      <div className="login-copy"><span className="eyebrow">BASHABONDHU ACCOUNT</span><h1>{mode === 'login' ? 'Welcome back.' : mode === 'register' ? 'Create your account.' : mode === 'reset' ? 'Enter your recovery code.' : 'Reset your password.'}</h1><p>{mode === 'forgot' ? 'Enter the email address linked to your account to receive a recovery code.' : mode === 'reset' ? 'Enter the six-digit code and choose a new password.' : mode === 'register' ? 'Create an account to find and book home services.' : 'Sign in to continue to your BashaBondhu account.'}</p></div>
+      <div className="login-copy"><span className="eyebrow">BASHABONDHU ACCOUNT</span><h1>{mode === 'login' ? 'Welcome back.' : mode === 'register' ? 'Create your account.' : mode === 'verify-otp' ? 'Enter your recovery code.' : mode === 'reset' ? 'Set a new password.' : 'Reset your password.'}</h1><p>{mode === 'forgot' ? 'Enter the email address linked to your account to receive a recovery code.' : mode === 'verify-otp' ? 'Enter the six-digit code sent to your email to verify your identity.' : mode === 'reset' ? 'Choose and confirm your new password.' : mode === 'register' ? 'Create an account to find and book home services.' : 'Sign in to continue to your BashaBondhu account.'}</p></div>
       <form onSubmit={event => void submit(event)} className="login-form">
         {mode === 'register' && <>
           <label>Full name<input autoComplete="name" value={fullName} onChange={event => setFullName(event.target.value)} maxLength={160} required/></label>
           <label>Phone number <span className="login-optional">Optional</span><input autoComplete="tel" type="tel" value={phone} onChange={event => setPhone(event.target.value)} maxLength={30}/></label>
         </>}
-        <label>Email address<input autoComplete="username" type="email" value={email} onChange={event => setEmail(event.target.value)} placeholder="you@example.com" required/></label>
-        {mode === 'reset' && <label>6-digit recovery code<input name="otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required/></label>}
-        {mode !== 'forgot' && <label>{mode === 'reset' ? 'New password' : 'Password'}<input autoComplete={mode === 'login' ? 'current-password' : 'new-password'} type="password" value={password} onChange={event => setPassword(event.target.value)} minLength={mode === 'register' || mode === 'reset' ? 12 : undefined} required/>{(mode === 'register' || mode === 'reset') && <small>Use at least 12 characters.</small>}</label>}
+        {mode !== 'reset' && <label>Email address<input autoComplete="username" type="email" value={email} onChange={event => setEmail(event.target.value)} placeholder="you@example.com" required/></label>}
+        {mode === 'verify-otp' && <label>6-digit recovery code<input name="otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required/></label>}
+        {(mode === 'login' || mode === 'register' || mode === 'reset') && <label>{mode === 'reset' ? 'New password' : 'Password'}<input autoComplete={mode === 'login' ? 'current-password' : 'new-password'} type="password" value={password} onChange={event => setPassword(event.target.value)} minLength={mode === 'register' || mode === 'reset' ? 12 : undefined} maxLength={mode === 'register' || mode === 'reset' ? 72 : undefined} required/>{(mode === 'register' || mode === 'reset') && <small>Use 12–72 characters.</small>}</label>}
+        {mode === 'reset' && <label>Confirm password<input autoComplete="new-password" type="password" value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} minLength={12} maxLength={72} required/></label>}
         {mode === 'login' && <button className="login-forgot-link" type="button" onClick={() => { setMode('forgot'); setError(''); setNotice('') }}>Forgot password?</button>}
         {error && <p className="form-error" role="alert">{error}</p>}
         {notice && <p className="login-recovery-note" role="status"><Mail size={16}/>{notice}</p>}
-        <button className="button button-primary button-full" disabled={busy || checkingSession}>{busy ? 'Please wait…' : mode === 'forgot' ? 'Send recovery code' : mode === 'reset' ? 'Reset password' : checkingSession ? 'Checking your session…' : mode === 'login' ? 'Sign in' : 'Create customer account'}<ArrowRight size={15}/></button>
+        <button className="button button-primary button-full" disabled={busy || checkingSession}>{busy ? 'Please wait…' : mode === 'forgot' ? 'Send recovery code' : mode === 'verify-otp' ? 'Verify code' : mode === 'reset' ? 'Update password' : checkingSession ? 'Checking your session…' : mode === 'login' ? 'Sign in' : 'Create customer account'}<ArrowRight size={15}/></button>
       </form>
-      {mode === 'forgot' || mode === 'reset' ? <p className="unified-login-switch"><button type="button" onClick={() => { setMode('login'); setError(''); setNotice('') }}><ArrowLeft size={13}/> Back to sign in</button></p> : <p className="unified-login-switch">{mode === 'login' ? 'New to BashaBondhu?' : 'Already have an account?'} <button type="button" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError(''); setNotice('') }}>{mode === 'login' ? 'Create an account' : 'Sign in'}</button></p>}
+      {mode === 'verify-otp' && <button type="button" className="customer-otp-resend" disabled={busy || resendIn > 0} onClick={async () => { setBusy(true); setError(''); setNotice(''); try { const response = await api.post<{ message?: string }>('/auth/password-reset/request', { email: email.trim() }); setResendIn(60); setNotice(response.data?.message || 'If this email has an account, a 6-digit recovery code has been sent.') } catch (failure) { setError(messageForError(failure)) } finally { setBusy(false) } }}>{resendIn > 0 ? <>Resend code <span>in {resendIn}s</span></> : 'Resend recovery code'}</button>}
+      {(mode === 'login' || mode === 'register') && <div className="unified-google-section"><div className="customer-auth-divider"><span>Or continue with Google</span></div><GoogleAuthButton text={mode === 'register' ? 'signup_with' : 'continue_with'} disabled={busy || checkingSession} onCredential={token => void signInWithGoogle(token)} onMissingConfig={() => setNotice('Google sign-in is not configured yet. Set VITE_GOOGLE_CLIENT_ID in the frontend environment and GOOGLE_CLIENT_ID in the backend.')}/></div>}
+      {mode === 'forgot' || mode === 'verify-otp' || mode === 'reset' ? <p className="unified-login-switch"><button type="button" onClick={() => { setMode('login'); setResetToken(''); setConfirmPassword(''); setError(''); setNotice('') }}><ArrowLeft size={13}/> Back to sign in</button></p> : <p className="unified-login-switch">{mode === 'login' ? 'New to BashaBondhu?' : 'Already have an account?'} <button type="button" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError(''); setNotice('') }}>{mode === 'login' ? 'Create an account' : 'Sign in'}</button></p>}
       <div className="login-security"><Shield size={16}/>Role-based access keeps each workspace separate.</div>
     </section>
     <aside className="login-aside unified-login-aside"><div className="aside-art"><div className="art-circle circle-one"/><div className="art-circle circle-two"/><div className="art-card"><span className="art-dot"/><div><b>One secure sign-in</b><small>Workspace access follows your role</small></div><ArrowUpRight size={19}/></div><div className="art-stat"><BadgeCheck size={19}/><span><b>Access by role</b><small>Customer · Provider · Team · Admin</small></span></div></div><div className="aside-text"><span>BASHABONDHU WORKSPACE</span><h2>Everything starts with the right account.</h2><p>Use your assigned account to continue to your BashaBondhu workspace.</p></div></aside>

@@ -1,9 +1,10 @@
 import { lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
-import { Activity, ArrowDown, ArrowRight, ArrowUpRight, BadgeCheck, Bell, BriefcaseBusiness, Camera, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, LayoutDashboard, LogOut, Menu, Search, Settings, Shield, SlidersHorizontal, Users, X } from 'lucide-react'
-import { api, cachedGet, clearPublicGetCache, messageForError, readCachedSync, readFreshLoginUser, type Account, type AccountInsights, type AccountStatus, type AuditRecord, type Overview, type Page, type Role } from '../../api'
+import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { Activity, ArrowDown, ArrowRight, ArrowUpRight, BadgeCheck, Bell, BriefcaseBusiness, Camera, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, Copy, KeyRound, LayoutDashboard, LogOut, Menu, Search, Settings, Shield, ShieldBan, SlidersHorizontal, Trash2, UserPlus, Users, X } from 'lucide-react'
+import { api, cachedGet, clearPublicGetCache, messageForError, readCachedSync, readFreshLoginUser, type Account, type AccountInsights, type AccountStatus, type AdminUserCredentialResult, type AuditRecord, type Overview, type Page, type Role } from '../../api'
 import { DashboardAppearancePanel, useDashboardPreferences } from '../../DashboardAppearance'
 import AdminLoadingScreen from './AdminLoadingScreen'
+import AdminGoogleLogin from './AdminGoogleLogin'
 import '../../support.css'
 import '../../reports.css'
 import '../../audit.css'
@@ -108,9 +109,21 @@ function useSession() {
 
 export function App() {
   const session = useSession()
+  const navigate = useNavigate()
+  const [loggedOut, setLoggedOut] = useState(false)
+  const handleLogout = () => {
+    sessionStorage.removeItem('bb_access_token')
+    sessionStorage.removeItem('bb_login_user_snapshot_v1')
+    sessionStorage.removeItem('bb_resume_after_login')
+    sessionStorage.removeItem('bb_session_expired_notice')
+    clearPublicGetCache()
+    setLoggedOut(true)
+    session.setUser(null)
+    navigate('/', { replace: true })
+  }
   return <Routes>
-    <Route path="/admin/login" element={<Navigate to="/login" replace />} />
-    <Route path="/admin/*" element={session.loading ? <ScreenLoading /> : session.user && (session.user.role === 'ADMIN' || session.user.permissions.length > 0) ? <AdminShell user={session.user} onLogout={() => { sessionStorage.removeItem('bb_access_token'); clearPublicGetCache(); session.setUser(null) }} /> : <Navigate to="/admin/login" replace />} />
+    <Route path="/admin/login" element={<AdminGoogleLogin />} />
+    <Route path="/admin/*" element={loggedOut ? <Navigate to="/" replace /> : session.loading ? <ScreenLoading /> : session.user && (session.user.role === 'ADMIN' || session.user.permissions.length > 0) ? <AdminShell user={session.user} onLogout={handleLogout} /> : <Navigate to="/admin/login" replace />} />
     <Route path="*" element={<Navigate to="/admin" replace />} />
   </Routes>
 }
@@ -147,10 +160,10 @@ function AdminShell({ user, onLogout }: { user: SessionUser; onLogout: () => voi
       <header className="topbar"><button className="mobile-menu" aria-label="Open navigation" onClick={() => setMenuOpen(true)}><Menu size={19}/></button><div className="crumbs"><span>Workspace</span><span className="crumb-slash">/</span><b>{title}</b></div><div className="top-actions"><div className="global-search-wrap"><button className="icon-button" aria-label="Search admin sections" aria-expanded={globalSearchOpen} onClick={()=>{setGlobalSearchOpen(open=>!open);setGlobalSearch('')}}><Search size={18}/></button>{globalSearchOpen&&<div className="global-search-popover"><div className="global-search-input"><Search size={16}/><input autoFocus value={globalSearch} onChange={event=>setGlobalSearch(event.target.value)} placeholder="Search admin sections…" onKeyDown={event=>{if(event.key==='Escape')setGlobalSearchOpen(false)}}/><kbd>ESC</kbd></div><div className="global-search-results">{matchingSections.length?matchingSections.map(item=><Link key={item.key} to={item.key==='overview'?'/admin':`/admin/${item.key}`} onClick={()=>setGlobalSearchOpen(false)}>{item.icon}<span>{item.label}</span><ArrowUpRight size={14}/></Link>):<div className="global-search-empty">No matching admin sections</div>}</div></div>}</div><Link to="/admin/notifications" className="icon-button notification-button" aria-label="Open notifications"><Bell size={18}/><i/></Link><button className="icon-button admin-appearance-shortcut" aria-label="Appearance settings" onClick={()=>setSettingsOpen(true)}><Settings size={18}/></button><div className="top-divider"/><div className="account-menu-wrap"><button className="user-menu user-menu-button" aria-expanded={accountOpen} onClick={()=>setAccountOpen(open=>!open)}><div className="avatar">{profileUser.photoUrl?<img src={profileUser.photoUrl} alt=""/>:initials(profileUser.fullName)}</div><div className="user-menu-copy"><b>{profileUser.fullName}</b><span>{roleLabel(profileUser.role)}</span></div><ChevronDown size={14}/></button>{accountOpen&&<><button className="account-menu-dismiss" aria-label="Close account menu" onClick={()=>setAccountOpen(false)}/><div className="account-dropdown"><div className="account-dropdown-identity"><span>Signed in as</span><b>{profileUser.email}</b></div><Link to="/admin/profile" onClick={()=>setAccountOpen(false)}><Users size={17}/>Profile</Link><button className="account-signout" onClick={onLogout}><LogOut size={17}/>Sign out</button></div></>}</div></div></header>
       <Routes>
         <Route index element={<OverviewPage user={profileUser}/>} />
-        <Route path="users" element={<UsersPage/>} />
-        <Route path="customers" element={<CustomerManagementPage/>} />
-        <Route path="providers" element={<ProviderManagementPage/>} />
-        <Route path="provider-verification" element={<ProviderVerificationPage/>} />
+        <Route path="users" element={<UsersPage currentUserId={profileUser.id} currentUserRole={profileUser.role}/>} />
+        <Route path="customers" element={<CustomerManagementPage currentUserId={profileUser.id} currentUserRole={profileUser.role}/>} />
+        <Route path="providers" element={<ProviderManagementPage currentUserId={profileUser.id} currentUserRole={profileUser.role}/>} />
+        <Route path="provider-verification" element={<ProviderVerificationPage currentUserId={profileUser.id} currentUserRole={profileUser.role}/>} />
         <Route path="locations" element={<Suspense fallback={<ScreenLoading/>}><LocationManagementPage/></Suspense>} />
         <Route path="services" element={<Suspense fallback={<ScreenLoading/>}><ServiceManagementPage/></Suspense>} />
         <Route path="service-areas" element={<Suspense fallback={<ScreenLoading/>}><ServiceAreaManagementPage/></Suspense>} />
@@ -172,8 +185,8 @@ function AdminShell({ user, onLogout }: { user: SessionUser; onLogout: () => voi
         <Route path="roles-permissions" element={<Suspense fallback={<ScreenLoading/>}><RolePermissionsPage/></Suspense>} />
         <Route path="categories" element={<Suspense fallback={<ScreenLoading/>}><ServiceCategoryManagementPage/></Suspense>} />
         <Route path="managers" element={<Suspense fallback={<ScreenLoading/>}><ManagerManagementPage/></Suspense>} />
-        <Route path="regional-operators" element={<UsersPage initialRole="REGIONAL_OPERATOR" pageTitle="Regional operator management"/>} />
-        <Route path="support-team" element={<UsersPage initialRole="SUPPORT_AGENT" pageTitle="Support team management"/>} />
+        <Route path="regional-operators" element={<UsersPage initialRole="REGIONAL_OPERATOR" pageTitle="Regional operator management" currentUserId={profileUser.id} currentUserRole={profileUser.role}/>} />
+        <Route path="support-team" element={<UsersPage initialRole="SUPPORT_AGENT" pageTitle="Support team management" currentUserId={profileUser.id} currentUserRole={profileUser.role}/>} />
         <Route path="audit" element={<AuditPage/>} />
         <Route path="profile" element={<ProfileSettings user={profileUser} onUpdate={setProfileUser}/>} />
         <Route path=":section" element={<AdminSectionPage/>} />
@@ -337,7 +350,7 @@ function ProfileSettings({ user, onUpdate }: { user: SessionUser; onUpdate: (use
   function selectPhoto(file:File|undefined){setError('');setNotice('');if(!file){setSelectedFile(null);return}if(!['image/jpeg','image/png','image/webp'].includes(file.type)){setError('Choose a JPG, PNG or WebP image.');return}if(file.size>5*1024*1024){setError('Profile image must be 5 MB or smaller.');return}setSelectedFile(file)}
   return <main className="page-content"><div className="page-heading"><div><span className="eyebrow">ACCOUNT</span><h1>Profile settings</h1><p>Update your account name and profile photo.</p></div></div>{error&&<div className="profile-message error" role="alert">{error}</div>}{notice&&<div className="profile-message success" role="status">{notice}</div>}<section className="panel profile-panel"><div className="profile-avatar">{previewUrl||user.photoUrl?<img src={previewUrl||user.photoUrl||''} alt="Profile preview"/>:initials(user.fullName)}</div><div><span className="eyebrow">{roleLabel(user.role).toUpperCase()}</span><h2>{user.fullName}</h2><p>{user.email}</p><span className="profile-role"><Shield size={14}/> {roleLabel(user.role)}</span></div></section><div className="profile-edit-grid"><form className="panel profile-edit-card" onSubmit={event=>void saveProfile(event)}><h2>Profile information</h2><label>Profile name<input value={fullName} onChange={event=>setFullName(event.target.value)} required minLength={2} maxLength={160}/></label><label>Phone number<input type="tel" value={phone} onChange={event=>setPhone(event.target.value)} pattern="[+]?[0-9]{8,15}" maxLength={16} placeholder="Optional phone number"/></label><button className="button button-primary" disabled={saving}>{saving?'Saving…':selectedFile?'Save profile and photo':'Save profile'}</button></form><section className="panel profile-edit-card"><h2>Profile photo</h2><p>Use a JPG, PNG or WebP image up to 5 MB. Images are optimized and delivered through Cloudinary CDN. Choose an image, then use Save profile to store it permanently.</p><label className="profile-upload-control"><Camera size={16}/><span>{selectedFile?selectedFile.name:'Choose image'}</span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={event=>selectPhoto(event.target.files?.[0])}/></label></section></div></main>
 }
-function UsersPage({ initialRole = '', initialStatus = '', pageTitle = 'User management', apiBase = '/admin/users', providerMode = false, verificationMode = false }: { initialRole?: string; initialStatus?: string; pageTitle?: string; apiBase?: string; providerMode?: boolean; verificationMode?: boolean }) {
+function UsersPage({ initialRole = '', initialStatus = '', pageTitle = 'User management', apiBase = '/admin/users', providerMode = false, verificationMode = false, currentUserId = '', currentUserRole = 'ADMIN' }: { initialRole?: string; initialStatus?: string; pageTitle?: string; apiBase?: string; providerMode?: boolean; verificationMode?: boolean; currentUserId?: string; currentUserRole?: Role }) {
   const [pageData, setPageData] = useState<Page<Account> | null>(null)
   const [searchInput, setSearchInput] = useState('')
   const [query, setQuery] = useState('')
@@ -348,9 +361,19 @@ function UsersPage({ initialRole = '', initialStatus = '', pageTitle = 'User man
   const [error, setError] = useState('')
   const [selected, setSelected] = useState<Account | null>(null)
   const [viewing, setViewing] = useState<Account | null>(null)
+  const [deleting, setDeleting] = useState<Account | null>(null)
+  const [deleteError, setDeleteError] = useState('')
+  const [addOpen, setAddOpen] = useState(false)
+  const [credentialResult, setCredentialResult] = useState<AdminUserCredentialResult | null>(null)
   const [busyId, setBusyId] = useState('')
   const [saveError, setSaveError] = useState('')
   const [toast, setToast] = useState('')
+  const isAdminActor = currentUserRole === 'ADMIN'
+  const showAddAdmin = !providerMode && !verificationMode && isAdminActor
+  function showToast(text: string) {
+    setToast(text)
+    window.setTimeout(() => setToast(''), 4200)
+  }
   async function load(nextPage = page) {
     setLoading(true); setError('')
     try { const { data } = await api.get<Page<Account>>(apiBase, { params: { q: query || undefined, role: providerMode||verificationMode ? undefined : role || undefined, status: status || undefined, page: nextPage, size: 20 } }); setPageData(data) }
@@ -369,58 +392,240 @@ function UsersPage({ initialRole = '', initialStatus = '', pageTitle = 'User man
       if(providerMode) await api.patch(`/admin/providers/${selected.id}/status`, { status: nextStatus, reason: trimmedReason })
       else if(verificationMode) await api.patch(`/admin/provider-verification/${selected.id}/decision`, { decision: nextStatus==='ACTIVE'?'APPROVE':nextStatus==='INACTIVE'?'REJECT':'SUSPEND', reason: trimmedReason })
       else await api.patch(`/admin/users/${selected.id}/access`, { role: nextRole, status: nextStatus, reason: trimmedReason })
-      setSelected(null); setToast(verificationMode?'Provider verification decision saved.':providerMode?'Provider status updated.':'Account role and access updated.'); await load(page); window.setTimeout(() => setToast(''), 3500)
+      setSelected(null); showToast(verificationMode?'Provider verification decision saved.':providerMode?'Provider status updated.':'Account role and access updated.'); await load(page)
     }
     catch (failure) { setSaveError(messageForError(failure)) }
     finally { setBusyId('') }
   }
+  async function securityAction(action: 'reset-password' | 'block' | 'unblock' | 'delete', reason: string) {
+    if (!selected) return
+    const trimmedReason = reason.trim()
+    setBusyId(selected.id)
+    setSaveError('')
+    try {
+      if (action === 'reset-password') {
+        const { data } = await api.post<AdminUserCredentialResult>(`/admin/users/${selected.id}/reset-password`, { reason: trimmedReason })
+        setSelected(null)
+        if (data.emailSent) showToast(data.message)
+        else setCredentialResult(data)
+      } else if (action === 'block') {
+        await api.post(`/admin/users/${selected.id}/block`, { reason: trimmedReason })
+        setSelected(null); showToast('Account blocked and signed out.')
+      } else if (action === 'unblock') {
+        await api.post(`/admin/users/${selected.id}/unblock`, { reason: trimmedReason })
+        setSelected(null); showToast('Account unblocked and restored to Active.')
+      } else {
+        await api.delete(`/admin/users/${selected.id}`, { params: { reason: trimmedReason } })
+        setSelected(null); showToast('Account permanently deleted from database.')
+      }
+      await load(page)
+    } catch (failure) {
+      setSaveError(messageForError(failure))
+    } finally {
+      setBusyId('')
+    }
+  }
+  async function confirmPermanentDelete(target: Account, reason: string) {
+    setBusyId(target.id)
+    setDeleteError('')
+    try {
+      await api.delete(`/admin/users/${target.id}`, { params: { reason: reason.trim() || 'Permanently deleted by administrator' } })
+      setDeleting(null)
+      showToast(`${target.fullName} permanently deleted from database.`)
+      await load(page)
+    } catch (failure) {
+      setDeleteError(messageForError(failure))
+    } finally {
+      setBusyId('')
+    }
+  }
   const total = pageData?.totalElements ?? 0
   return <main className="page-content">
-    <div className="page-heading"><div><span className="eyebrow">PEOPLE & ACCESS</span><h1>{pageTitle}</h1><p>{verificationMode?'Review pending provider applications, documents and verification decisions.':providerMode?'Review provider profiles, account activity and access restrictions.':initialRole==='CUSTOMER'?'Review customer accounts, account history and access restrictions.':'Review accounts and manage platform access with a clear audit trail.'}</p></div><div className="heading-actions"><span className="total-chip"><Users size={16}/>{total.toLocaleString()} {providerMode||verificationMode?'providers':initialRole==='CUSTOMER'?'customers':'accounts'}</span></div></div>
+    <div className="page-heading"><div><span className="eyebrow">PEOPLE & ACCESS</span><h1>{pageTitle}</h1><p>{verificationMode?'Review pending provider applications, documents and verification decisions.':providerMode?'Review provider profiles, account activity and access restrictions.':initialRole==='CUSTOMER'?'Review customer accounts, account history and access restrictions.':'Review accounts and manage platform access with a clear audit trail.'}</p></div><div className="heading-actions"><span className="total-chip"><Users size={16}/>{total.toLocaleString()} {providerMode||verificationMode?'providers':initialRole==='CUSTOMER'?'customers':'accounts'}</span>{showAddAdmin && <button type="button" className="button button-primary" onClick={() => setAddOpen(true)}><UserPlus size={15}/>Add {initialRole === 'REGIONAL_OPERATOR' ? 'operator' : initialRole === 'SUPPORT_AGENT' ? 'agent' : 'admin'}</button>}</div></div>
     <section className="panel users-panel">
       <div className="users-toolbar"><form className="search-form" onSubmit={search}><Search size={17}/><input aria-label={`Search ${providerMode||verificationMode?'providers':'users'}`} value={searchInput} onChange={e=>setSearchInput(e.target.value)} placeholder="Search name, email, phone or ID"/><button type="submit">Search</button></form><div className="filters">{!providerMode&&!verificationMode&&<label><span className="sr-only">Filter by role</span><select value={role} onChange={e=>{setRole(e.target.value);setPage(0)}}><option value="">All roles</option><option value="CUSTOMER">Customer</option><option value="PROVIDER">Provider</option><option value="SERVICE_MANAGER">Service manager</option><option value="REGIONAL_OPERATOR">Regional operator</option><option value="SUPPORT_AGENT">Support agent</option><option value="ADMIN">Admin</option></select></label>}<label><span className="sr-only">Filter by status</span><select value={status} onChange={e=>{setStatus(e.target.value);setPage(0)}}><option value="">All statuses</option><option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option><option value="SUSPENDED">Suspended</option><option value="PENDING_VERIFICATION">Pending verification</option><option value="DELETED">Deleted</option></select></label></div></div>
       {error ? <ErrorState message={error} onRetry={()=>void load(page)}/> : <div className="table-wrap"><table className="users-table"><thead><tr><th>USER</th><th>ROLE</th><th>STATUS</th><th>EMAIL CHECK</th><th>JOINED</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>
-        {loading ? Array.from({length:5},(_,i)=><tr key={i} className="loading-row"><td><span/><span/></td><td><span/></td><td><span/></td><td><span/></td><td><span/></td><td/></tr>) : pageData?.content.map(account=><tr key={account.id} className="user-row"><td className="user-main-cell"><div className="account-cell"><div className={`table-avatar avatar-${account.role.toLowerCase()}`}>{initials(account.fullName)}</div><div><b>{account.fullName}</b><small>{account.email}</small>{account.phone && <small>{account.phone}</small>}</div></div></td><td className="user-role-cell"><span className="mobile-cell-label">Role</span><span className="role-pill">{roleLabel(account.role)}</span></td><td className="user-status-cell"><span className="mobile-cell-label">Status</span><StatusPill status={account.status}/></td><td className="user-verify-cell"><span className="mobile-cell-label">Email</span><span className={account.emailVerified?'verified-text':'unverified-text'}><i/>{account.emailVerified?'Verified':'Unverified'}</span></td><td className="user-date-cell date-cell"><span className="mobile-cell-label">Joined</span>{formatDate(account.createdAt)}</td><td className="user-action-cell"><button className="row-action view-action" onClick={()=>setViewing(account)} aria-label={`${verificationMode?'Review':'View'} ${account.fullName}`}>{verificationMode?'Review':'View'}</button><button className="row-action" disabled={account.role==='ADMIN'||account.status==='DELETED'} onClick={()=>setSelected(account)} aria-label={`${verificationMode?'Decide verification for':'Manage'} ${account.fullName}`}>{verificationMode?'Decide':'Manage'} <ArrowDown size={13}/></button></td></tr>)}
+        {loading ? Array.from({length:5},(_,i)=><tr key={i} className="loading-row"><td><span/><span/></td><td><span/></td><td><span/></td><td><span/></td><td><span/></td><td/></tr>) : pageData?.content.map(account=>{
+          const isSelf = Boolean(currentUserId) && account.id === currentUserId
+          const isDeleted = account.status === 'DELETED'
+          const canPermanentDelete = isAdminActor && !verificationMode && !isSelf
+          const manageDisabled = isDeleted || isSelf || (account.role === 'ADMIN' && !isAdminActor)
+          return <tr key={account.id} className={`user-row${isDeleted ? ' is-deleted' : ''}`}><td className="user-main-cell"><div className="account-cell"><div className={`table-avatar avatar-${account.role.toLowerCase()}`}>{initials(account.fullName)}</div><div><b>{account.fullName}{isSelf ? ' (You)' : ''}</b><small>{account.email}</small>{account.phone && <small>{account.phone}</small>}</div></div></td><td className="user-role-cell"><span className="mobile-cell-label">Role</span><span className="role-pill">{roleLabel(account.role)}</span></td><td className="user-status-cell"><span className="mobile-cell-label">Status</span><StatusPill status={account.status}/></td><td className="user-verify-cell"><span className="mobile-cell-label">Email</span><span className={account.emailVerified?'verified-text':'unverified-text'}><i/>{account.emailVerified?'Verified':'Unverified'}</span></td><td className="user-date-cell date-cell"><span className="mobile-cell-label">Joined</span>{formatDate(account.createdAt)}</td><td className="user-action-cell"><button className="row-action view-action" onClick={()=>setViewing(account)} aria-label={`${verificationMode?'Review':'View'} ${account.fullName}`}>{verificationMode?'Review':'View'}</button>{isDeleted && canPermanentDelete ? <button className="row-action danger-action" onClick={()=>{setDeleteError('');setDeleting(account)}} aria-label={`Permanently delete ${account.fullName}`}><Trash2 size={13}/>Delete</button> : <button className="row-action" disabled={manageDisabled} title={isSelf ? 'You cannot modify your own account here' : undefined} onClick={()=>{setSaveError('');setSelected(account)}} aria-label={`${verificationMode?'Decide verification for':'Manage'} ${account.fullName}`}>{verificationMode?'Decide':'Manage'} <ArrowDown size={13}/></button>}</td></tr>
+        })}
         {!loading && pageData?.content.length===0 && <tr className="empty-row"><td colSpan={6}><div className="empty-state"><div className="empty-icon"><Search size={20}/></div><b>No users found</b><p>Try a different search term or clear the filters.</p><button className="button button-quiet" onClick={()=>{setSearchInput('');setQuery('');setRole('');setStatus('')}}>Clear filters</button></div></td></tr>}
       </tbody></table></div>}
       {pageData && !error && <div className="table-footer"><span>Showing {total===0?0:pageData.number*pageData.size+1}–{Math.min((pageData.number+1)*pageData.size,total)} of {total.toLocaleString()} users</span><div className="pagination"><button disabled={pageData.first||loading} aria-label="Previous page" onClick={()=>setPage(p=>Math.max(0,p-1))}><ChevronLeft size={17}/></button><span>Page {pageData.totalPages===0?0:pageData.number+1} of {pageData.totalPages}</span><button disabled={pageData.last||loading} aria-label="Next page" onClick={()=>setPage(p=>p+1)}><ChevronRight size={17}/></button></div></div>}
     </section>
     <div className="table-footnote"><Shield size={15}/> Administrator account changes are recorded in <Link to="/admin/audit">Audit history <ArrowRight size={13}/></Link></div>
-    {selected && <AccessDialog account={selected} busy={busyId===selected.id} error={saveError} allowRoleChange={!providerMode&&!verificationMode} verificationMode={verificationMode} onClose={()=>{setSelected(null);setSaveError('')}} onSave={changeAccess}/>}
-    {viewing && <UserProfileDialog account={viewing} resourceBase={providerMode||verificationMode?'/admin/providers':'/admin/users'} verificationMode={verificationMode} onClose={()=>setViewing(null)} onManage={()=>{setSaveError('');setSelected(viewing);setViewing(null)}}/>}
+    {selected && <AccessDialog account={selected} busy={busyId===selected.id} error={saveError} allowRoleChange={!providerMode&&!verificationMode} allowAdminActions={isAdminActor&&!verificationMode} verificationMode={verificationMode} onClose={()=>{setSelected(null);setSaveError('')}} onSave={changeAccess} onSecurityAction={securityAction}/>}
+    {deleting && <PermanentDeleteDialog account={deleting} busy={busyId===deleting.id} error={deleteError} onClose={()=>{setDeleting(null);setDeleteError('')}} onConfirm={reason=>void confirmPermanentDelete(deleting,reason)}/>}
+    {viewing && <UserProfileDialog account={viewing} resourceBase={providerMode||verificationMode?'/admin/providers':'/admin/users'} verificationMode={verificationMode} currentUserId={currentUserId} currentUserRole={currentUserRole} onClose={()=>setViewing(null)} onManage={()=>{setSaveError('');setSelected(viewing);setViewing(null)}}/>}
+    {addOpen && <AddUserDialog defaultRole={(initialRole || 'ADMIN') as Role} onClose={() => setAddOpen(false)} onCreated={result => {
+      setAddOpen(false)
+      void load(0)
+      setPage(0)
+      if (result.emailSent) showToast(result.message)
+      else setCredentialResult(result)
+    }}/>}
+    {credentialResult && <CredentialResultDialog result={credentialResult} onClose={() => setCredentialResult(null)}/>}
     {toast && <div className="toast" role="status">{toast}</div>}
   </main>
 }
 
-function CustomerManagementPage() {
-  return <UsersPage initialRole="CUSTOMER" pageTitle="Customer management"/>
+function CustomerManagementPage({ currentUserId = '', currentUserRole = 'ADMIN' }: { currentUserId?: string; currentUserRole?: Role }) {
+  return <UsersPage initialRole="CUSTOMER" pageTitle="Customer management" currentUserId={currentUserId} currentUserRole={currentUserRole}/>
 }
 
-function ProviderManagementPage() {
-  return <UsersPage initialRole="PROVIDER" pageTitle="Provider management" apiBase="/admin/providers" providerMode/>
+function ProviderManagementPage({ currentUserId = '', currentUserRole = 'ADMIN' }: { currentUserId?: string; currentUserRole?: Role }) {
+  return <UsersPage initialRole="PROVIDER" pageTitle="Provider management" apiBase="/admin/providers" providerMode currentUserId={currentUserId} currentUserRole={currentUserRole}/>
 }
 
-function ProviderVerificationPage() {
-  return <UsersPage initialRole="PROVIDER" initialStatus="PENDING_VERIFICATION" pageTitle="Provider verification" apiBase="/admin/providers" verificationMode/>
+function ProviderVerificationPage({ currentUserId = '', currentUserRole = 'ADMIN' }: { currentUserId?: string; currentUserRole?: Role }) {
+  return <UsersPage initialRole="PROVIDER" initialStatus="PENDING_VERIFICATION" pageTitle="Provider verification" apiBase="/admin/providers" verificationMode currentUserId={currentUserId} currentUserRole={currentUserRole}/>
 }
 
-function AccessDialog({ account, busy, error = '', allowRoleChange, verificationMode=false, onClose, onSave }: { account: Account; busy: boolean; error?: string; allowRoleChange:boolean; verificationMode?:boolean; onClose:()=>void; onSave:(role:Role,status:AccountStatus,reason:string)=>Promise<void> }) {
+function AddUserDialog({ defaultRole = 'ADMIN', onClose, onCreated }: { defaultRole?: Role; onClose: () => void; onCreated: (result: AdminUserCredentialResult) => void }) {
+  const [fullName, setFullName] = useState('')
+  const [email, setEmail] = useState('')
+  const [phone, setPhone] = useState('')
+  const [role, setRole] = useState<Role>(defaultRole)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError('')
+    const cleanName = fullName.trim()
+    const cleanEmail = email.trim()
+    const cleanPhone = phone.trim()
+    if (cleanName.length < 2) { setError('Enter the full name (at least 2 characters).'); return }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) { setError('Enter a valid email address.'); return }
+    if (cleanPhone && !/^\+?[0-9]{8,15}$/.test(cleanPhone)) { setError('Phone must be 8–15 digits with an optional + prefix.'); return }
+    setBusy(true)
+    try {
+      const { data } = await api.post<AdminUserCredentialResult>('/admin/users', {
+        fullName: cleanName,
+        email: cleanEmail,
+        phone: cleanPhone || null,
+        role,
+      })
+      onCreated(data)
+    } catch (failure) {
+      setError(messageForError(failure))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <div className="modal-backdrop" onMouseDown={e => { if (!busy && e.target === e.currentTarget) onClose() }}>
+    <section className="status-dialog" role="dialog" aria-modal="true" aria-labelledby="add-user-title">
+      <div className="dialog-top"><div className="dialog-icon"><UserPlus size={18}/></div><button className="icon-button" onClick={onClose} disabled={busy} aria-label="Close"><X size={18}/></button></div>
+      <h2 id="add-user-title">Add {role === 'ADMIN' ? 'admin' : 'user'} account</h2>
+      <p>Enter the name and Gmail address. A strong random password will be generated automatically and emailed to them.</p>
+      <form onSubmit={event => void submit(event)} noValidate>
+        <label className="dialog-label">Full name <span className="required-mark" aria-hidden="true">*</span><input value={fullName} onChange={e => setFullName(e.target.value)} maxLength={160} placeholder="e.g. Tanvir Ahmed" required/></label>
+        <label className="dialog-label">Email address (Gmail) <span className="required-mark" aria-hidden="true">*</span><input type="email" value={email} onChange={e => setEmail(e.target.value)} maxLength={254} placeholder="name@gmail.com" required/></label>
+        <label className="dialog-label">Phone number <small style={{ fontWeight: 400, opacity: 0.7 }}>(optional)</small><input type="tel" value={phone} onChange={e => setPhone(e.target.value)} maxLength={16} placeholder="01XXXXXXXXX"/></label>
+        <label className="dialog-label">Account role<select value={role} onChange={e => setRole(e.target.value as Role)}>
+          <option value="ADMIN">Admin</option>
+          <option value="SERVICE_MANAGER">Service manager</option>
+          <option value="REGIONAL_OPERATOR">Regional operator</option>
+          <option value="SUPPORT_AGENT">Support agent</option>
+          <option value="PROVIDER">Provider</option>
+          <option value="CUSTOMER">Customer</option>
+        </select></label>
+        <p className="retention-note"><KeyRound size={13}/><span>Password is auto-generated (16 characters), BCrypt-hashed in MongoDB, and sent via your configured Apps Script Gmail relay.</span></p>
+        {error && <p className="dialog-error" role="alert">{error}</p>}
+        <div className="dialog-actions">
+          <button type="button" className="button button-quiet" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Creating & emailing…' : 'Create & send email'}</button>
+        </div>
+      </form>
+    </section>
+  </div>
+}
+
+function CredentialResultDialog({ result, onClose }: { result: AdminUserCredentialResult; onClose: () => void }) {
+  const [copied, setCopied] = useState(false)
+  async function copyPassword() {
+    if (!result.temporaryPassword) return
+    try {
+      await navigator.clipboard.writeText(result.temporaryPassword)
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 2000)
+    } catch { /* clipboard may be blocked */ }
+  }
+  return <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
+    <section className="status-dialog" role="dialog" aria-modal="true" aria-labelledby="cred-result-title">
+      <div className="dialog-top"><div className="dialog-icon"><KeyRound size={18}/></div><button className="icon-button" onClick={onClose} aria-label="Close"><X size={18}/></button></div>
+      <h2 id="cred-result-title">Save temporary password</h2>
+      <p>{result.message}</p>
+      <div className="credential-result-box">
+        <div><span>Name</span><b>{result.user.fullName}</b></div>
+        <div><span>Email</span><code>{result.user.email}</code></div>
+        {result.temporaryPassword && <div><span>Temporary password</span><div className="credential-pwd-row"><code>{result.temporaryPassword}</code><button type="button" className="button button-quiet" onClick={() => void copyPassword()}>{copied ? <><Check size={14}/>Copied</> : <><Copy size={14}/>Copy</>}</button></div></div>}
+      </div>
+      <p className="retention-note"><Shield size={13}/><span>This temporary password is shown only once. Update &amp; redeploy <code>apps-script-otp.gs</code> in Google Apps Script to enable automatic Gmail delivery.</span></p>
+      <div className="dialog-actions"><button type="button" className="button button-primary" onClick={onClose}>Done</button></div>
+    </section>
+  </div>
+}
+
+function PermanentDeleteDialog({ account, busy, error, onClose, onConfirm }: { account: Account; busy: boolean; error: string; onClose: () => void; onConfirm: (reason: string) => void }) {
+  const [reason, setReason] = useState('')
+  return <div className="modal-backdrop" onMouseDown={e => { if (!busy && e.target === e.currentTarget) onClose() }}>
+    <section className="status-dialog delete-dialog" role="dialog" aria-modal="true" aria-labelledby="delete-user-title">
+      <div className="dialog-top"><div className="dialog-icon is-danger"><Trash2 size={18}/></div><button className="icon-button" onClick={onClose} disabled={busy} aria-label="Close"><X size={18}/></button></div>
+      <h2 id="delete-user-title">Permanently delete account?</h2>
+      <p>This action removes the account permanently from MongoDB and cannot be undone. An entry stays in audit history for security tracking.</p>
+      <div className="delete-target-card">
+        <div className={`table-avatar avatar-${account.role.toLowerCase()}`}>{initials(account.fullName)}</div>
+        <div><b>{account.fullName}</b><span>{account.email}</span></div>
+        <span className="role-pill">{roleLabel(account.role)}</span>
+      </div>
+      <label className="dialog-label">Reason for audit log <small style={{ fontWeight: 400, opacity: 0.7 }}>(optional)</small><textarea rows={2} maxLength={500} value={reason} onChange={e => setReason(e.target.value)} placeholder="e.g. Duplicate test account or user removal request"/></label>
+      {error && <p className="dialog-error" role="alert">{error}</p>}
+      <div className="dialog-actions">
+        <button type="button" className="button button-quiet" onClick={onClose} disabled={busy}>Cancel</button>
+        <button type="button" className="button button-danger-solid" disabled={busy} onClick={() => onConfirm(reason)}><Trash2 size={14}/>{busy ? 'Deleting…' : 'Delete permanently'}</button>
+      </div>
+    </section>
+  </div>
+}
+
+function AccessDialog({ account, busy, error = '', allowRoleChange, allowAdminActions = false, verificationMode=false, onClose, onSave, onSecurityAction }: { account: Account; busy: boolean; error?: string; allowRoleChange:boolean; allowAdminActions?:boolean; verificationMode?:boolean; onClose:()=>void; onSave:(role:Role,status:AccountStatus,reason:string)=>Promise<void>; onSecurityAction:(action:'reset-password'|'block'|'unblock'|'delete',reason:string)=>Promise<void> }) {
   const [role,setRole]=useState<Role>(account.role)
   const [status,setStatus]=useState<AccountStatus>(account.status)
   const [reason,setReason]=useState('')
+  const [localError,setLocalError]=useState('')
+  const [confirmDelete,setConfirmDelete]=useState(false)
   const changed=(allowRoleChange&&role!==account.role)||status!==account.status
   const hasReason=reason.trim().length>0
   const hint=!changed&&!hasReason
-    ? (allowRoleChange?'Change role or status and enter a reason to enable Save.':'Change status and enter a reason to enable Save.')
+    ? (allowRoleChange?'Change role or status and enter a reason to save.':'Change status and enter a reason to save.')
     : !changed
-      ? (allowRoleChange?'Select a different role or status to save.':'Select a different status to save.')
+      ? (allowRoleChange?'Select a different role or status to save, or use a quick action below.':'Select a different status to save.')
       : !hasReason
         ? 'Enter a brief reason (required for audit history) to enable Save.'
         : ''
-  return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose()}}><section className="status-dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title"><div className="dialog-top"><div className="dialog-icon"><Shield size={18}/></div><button className="icon-button" onClick={onClose} aria-label="Close"><X size={18}/></button></div><h2 id="dialog-title">{verificationMode?'Provider verification decision':allowRoleChange?'Manage account access':'Manage provider status'}</h2><p>{verificationMode?'Approve, reject or suspend the verification for':'Activate, suspend or restore access for'} <b>{account.fullName}</b>. {verificationMode?'A reason is required and recorded in verification history.':'Every change is recorded in the admin audit history.'}</p>{allowRoleChange&&<label className="dialog-label">Account role<select value={role} onChange={e=>setRole(e.target.value as Role)}><option value="CUSTOMER">Customer</option><option value="PROVIDER">Provider</option><option value="SERVICE_MANAGER">Service manager</option><option value="REGIONAL_OPERATOR">Regional operator</option><option value="SUPPORT_AGENT">Support agent</option></select></label>}<label className="dialog-label">{verificationMode?'Decision':'Account status'}<select value={status} onChange={e=>setStatus(e.target.value as AccountStatus)}><option value="ACTIVE">{verificationMode?'Approve provider':'Active'}</option><option value="INACTIVE">{verificationMode?'Reject application':'Inactive'}</option><option value="SUSPENDED">{verificationMode?'Suspend verification':'Suspended'}</option>{!verificationMode&&<option value="PENDING_VERIFICATION">Pending verification</option>}{verificationMode&&account.status==='PENDING_VERIFICATION'&&<option value="PENDING_VERIFICATION" disabled>Pending verification</option>}</select></label><label className="dialog-label">{verificationMode&&status==='INACTIVE'?'Rejection reason':'Reason'} <span className="required-mark" aria-hidden="true">*</span><textarea rows={3} maxLength={500} required aria-required="true" value={reason} onChange={e=>setReason(e.target.value)} placeholder={verificationMode&&status==='INACTIVE'?'Explain why this application is being rejected':'Add a brief reason for the audit record (required)'}/></label>{!verificationMode&&<p className="retention-note"><Shield size={13}/><span>Permanent account deletion follows our data-retention and privacy policy and cannot be triggered from this dialog. Use Inactive or Suspended to restrict access safely.</span></p>}{error&&<p className="dialog-error" role="alert">{error}</p>}{hint&&<p className="dialog-hint" role="status">{hint}</p>}<div className="dialog-actions"><button className="button button-quiet" onClick={onClose} disabled={busy}>Cancel</button><button className="button button-primary" disabled={busy||!changed||!hasReason} onClick={()=>void onSave(role,status,reason)}>{busy?'Saving…':verificationMode&&status==='ACTIVE'?'Approve provider':verificationMode&&status==='INACTIVE'?'Reject application':verificationMode?'Suspend verification':'Save changes'}</button></div></section></div>
+  function triggerAction(action:'reset-password'|'block'|'unblock'|'delete'){
+    setLocalError('')
+    if(!hasReason){
+      setLocalError('Enter a brief reason above before running this action.')
+      return
+    }
+    if(action==='delete' && !confirmDelete){
+      setConfirmDelete(true)
+      return
+    }
+    setConfirmDelete(false)
+    void onSecurityAction(action,reason)
+  }
+  const shownError=error||localError
+  return <div className="modal-backdrop" onMouseDown={e=>{if(!busy&&e.target===e.currentTarget)onClose()}}><section className="status-dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title"><div className="dialog-top"><div className="dialog-icon"><Shield size={18}/></div><button className="icon-button" onClick={onClose} disabled={busy} aria-label="Close"><X size={18}/></button></div><h2 id="dialog-title">{verificationMode?'Provider verification decision':allowRoleChange?'Manage account access':'Manage provider status'}</h2><p>{verificationMode?'Approve, reject or suspend the verification for':'Update role, reset password, block or permanently delete'} <b>{account.fullName}</b>. {verificationMode?'A reason is required and recorded in verification history.':'Every change is recorded in the admin audit history.'}</p>{allowRoleChange&&<label className="dialog-label">Account role<select value={role} onChange={e=>setRole(e.target.value as Role)}><option value="CUSTOMER">Customer</option><option value="PROVIDER">Provider</option><option value="SERVICE_MANAGER">Service manager</option><option value="REGIONAL_OPERATOR">Regional operator</option><option value="SUPPORT_AGENT">Support agent</option>{allowAdminActions&&<option value="ADMIN">Admin</option>}</select></label>}<label className="dialog-label">{verificationMode?'Decision':'Account status'}<select value={status} onChange={e=>setStatus(e.target.value as AccountStatus)}><option value="ACTIVE">{verificationMode?'Approve provider':'Active'}</option><option value="INACTIVE">{verificationMode?'Reject application':'Inactive'}</option><option value="SUSPENDED">{verificationMode?'Suspend verification':'Suspended'}</option>{!verificationMode&&<option value="PENDING_VERIFICATION">Pending verification</option>}{verificationMode&&account.status==='PENDING_VERIFICATION'&&<option value="PENDING_VERIFICATION" disabled>Pending verification</option>}</select></label><label className="dialog-label">{verificationMode&&status==='INACTIVE'?'Rejection reason':'Reason'} <span className="required-mark" aria-hidden="true">*</span><textarea rows={3} maxLength={500} required aria-required="true" value={reason} onChange={e=>{setReason(e.target.value);setLocalError('')}} placeholder={verificationMode&&status==='INACTIVE'?'Explain why this application is being rejected':'Add a brief reason for the audit record (required)'}/></label>{allowAdminActions&&<div className="quick-security-actions"><span className="quick-security-label">Security actions</span><div className="quick-security-buttons"><button type="button" className="button button-quiet" disabled={busy} onClick={()=>triggerAction('reset-password')}><KeyRound size={14}/>Reset password</button>{account.status==='SUSPENDED'?<button type="button" className="button button-quiet" disabled={busy} onClick={()=>triggerAction('unblock')}><Shield size={14}/>Unblock</button>:<button type="button" className="button button-warn" disabled={busy} onClick={()=>triggerAction('block')}><ShieldBan size={14}/>Block</button>}<button type="button" className={confirmDelete?'button button-danger-solid':'button button-danger'} disabled={busy} onClick={()=>triggerAction('delete')}><Trash2 size={14}/>{confirmDelete?'Confirm delete':'Delete'}</button></div>{confirmDelete&&<small className="delete-confirm-note">Click Confirm delete again to permanently remove {account.email} from MongoDB. This cannot be undone.</small>}</div>}{!verificationMode&&<p className="retention-note"><Shield size={13}/><span>Deleting permanently removes the user from MongoDB while keeping an audit record of the action.</span></p>}{shownError&&<p className="dialog-error" role="alert">{shownError}</p>}{hint&&!confirmDelete&&<p className="dialog-hint" role="status">{hint}</p>}<div className="dialog-actions"><button className="button button-quiet" onClick={onClose} disabled={busy}>Cancel</button><button className="button button-primary" disabled={busy||!changed||!hasReason} onClick={()=>void onSave(role,status,reason)}>{busy?'Saving…':verificationMode&&status==='ACTIVE'?'Approve provider':verificationMode&&status==='INACTIVE'?'Reject application':verificationMode?'Suspend verification':'Save changes'}</button></div></section></div>
 }
 
-function UserProfileDialog({ account, resourceBase = '/admin/users', verificationMode = false, onClose, onManage }: { account: Account; resourceBase?:string; verificationMode?:boolean; onClose:()=>void; onManage:()=>void }) {
+function UserProfileDialog({ account, resourceBase = '/admin/users', verificationMode = false, currentUserId = '', currentUserRole = 'ADMIN', onClose, onManage }: { account: Account; resourceBase?:string; verificationMode?:boolean; currentUserId?:string; currentUserRole?:Role; onClose:()=>void; onManage:()=>void }) {
   const [profile,setProfile]=useState(account)
   const [history,setHistory]=useState<AuditRecord[]>([])
   const [loading,setLoading]=useState(true)
@@ -517,7 +722,7 @@ function UserProfileDialog({ account, resourceBase = '/admin/users', verificatio
         </>:null}
       </section>}
       {verificationMode&&<section className="customer-records"><h3>Submitted documents</h3>{documentsError?<p className="history-error">{documentsError}</p>:documents.length?<div className="verification-doc-list">{documents.map(doc=><div className="verification-doc" key={doc.id}><div><b>{doc.documentType.replaceAll('_',' ')}</b><span>{doc.filename} · {doc.contentType}</span></div><button className="row-action" onClick={()=>void previewDocument(doc.id)}>Secure preview <ArrowUpRight size={13}/></button></div>)}</div>:<div className="history-empty">No documents submitted for this provider yet.</div>}</section>}
-      <div className="dialog-actions"><button className="button button-quiet" onClick={onClose}>Close</button>{verificationMode&&profile.status!=='DELETED'&&<button className="button button-quiet" onClick={()=>setRequestOpen(open=>!open)}>Request documents</button>}{profile.role!=='ADMIN'&&profile.status!=='DELETED'&&<button className="button button-primary" onClick={onManage}>Manage access</button>}</div>
+      <div className="dialog-actions"><button className="button button-quiet" onClick={onClose}>Close</button>{verificationMode&&profile.status!=='DELETED'&&<button className="button button-quiet" onClick={()=>setRequestOpen(open=>!open)}>Request documents</button>}{profile.status!=='DELETED'&&profile.id!==currentUserId&&(profile.role!=='ADMIN'||currentUserRole==='ADMIN')&&<button className="button button-primary" onClick={onManage}>Manage access</button>}</div>
       {requestOpen&&<section className="customer-records"><label className="dialog-label">Documents and reason<textarea rows={3} maxLength={500} value={requestReason} onChange={event=>setRequestReason(event.target.value)} placeholder="List the missing documents and why they are needed"/></label><div className="dialog-actions"><button className="button button-quiet" onClick={()=>setRequestOpen(false)}>Cancel</button><button className="button button-primary" disabled={requestBusy||!requestReason.trim()} onClick={()=>void requestDocuments()}>{requestBusy?'Sending…':'Send request'}</button></div></section>}
       {requestMessage&&<p className="history-error" role="status">{requestMessage}</p>}
     </section>

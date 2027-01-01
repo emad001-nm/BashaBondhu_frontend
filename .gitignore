@@ -1,18 +1,61 @@
+# Dependencies
 node_modules/
+
+# Build outputs & caches
 dist/
 dist-ssr/
 coverage/
 .vercel/
+.cache/
+.vite/
+*.tsbuildinfo
+stats.html
+
+# Environment variables & secrets (NEVER commit)
 .env
 .env.*
 !.env.example
+!.env.production.example
 !.env.*.example
+*.local
+
+# Private keys & certificates
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.crt
+*.secret
+secrets/
+service-account*.json
+*-credentials.json
+client_secret*.json
+
+# IDE & editor files
 .idea/
+.vscode/
 *.iml
+.project
+.classpath
+.settings/
+
+# Logs & temp files
 *.log
+logs/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
+*.tmp
+*.swp
+*.swo
+*~
+*.bak
+*.orig
+*.rej
+
+# OS files
 .DS_Store
 Thumbs.db
+Desktop.ini

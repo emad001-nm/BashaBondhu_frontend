@@ -163,7 +163,7 @@ api.interceptors.request.use((config) => {
   const token = sessionStorage.getItem('bb_access_token')
   const method = (config.method ?? 'get').toLowerCase()
   const path = (config.url ?? '').split('?')[0].replace(/^\//, '')
-  const isPublicAuthRequest = path === 'auth/login' || path === 'auth/register'
+  const isPublicAuthRequest = path === 'auth/login' || path === 'auth/register' || path === 'auth/google' || path === 'auth/admin/google' || path === 'auth/password-reset/request' || path === 'auth/password-reset/verify' || path === 'auth/password-reset/confirm'
   const isPublicRead = method === 'get' && (
     path.startsWith('categories') ||
     path.startsWith('locations') ||
@@ -196,7 +196,7 @@ api.interceptors.response.use((response) => {
     const requestUrl = error.config?.url ?? ''
     const currentPath = window.location.pathname
     const isAdminPage = currentPath.startsWith('/admin') && currentPath !== '/admin/login'
-    if (requestUrl.includes('/auth/me') || requestUrl.includes('/auth/login') || requestUrl.includes('/auth/register')) {
+    if (requestUrl.includes('/auth/me') || requestUrl.includes('/auth/login') || requestUrl.includes('/auth/register') || requestUrl.includes('/auth/google') || requestUrl.includes('/auth/admin/google') || requestUrl.includes('/auth/password-reset/')) {
       if (requestUrl.includes('/auth/me')) sessionStorage.removeItem('bb_access_token')
       return Promise.reject(error)
     }
@@ -253,6 +253,13 @@ export interface Account {
   status: AccountStatus
   emailVerified: boolean
   createdAt: string
+}
+
+export interface AdminUserCredentialResult {
+  user: Account
+  emailSent: boolean
+  message: string
+  temporaryPassword: string | null
 }
 
 export interface Page<T> {

@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
+  readonly VITE_GOOGLE_CLIENT_ID?: string
   readonly VITE_DEMO_ADMIN_EMAIL?: string
   readonly VITE_DEMO_ADMIN_PASSWORD?: string
   readonly VITE_DEMO_PROVIDER_EMAIL?: string

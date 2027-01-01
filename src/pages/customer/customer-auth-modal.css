@@ -217,4 +217,14 @@
 .customer-auth-form .customer-auth-field-error{color:#c23f49!important;font-size:10px;font-weight:600;line-height:1.4}
 .customer-auth-form{margin-top:8px}
 .customer-auth-form>label{color:#536a80}
-.customer-auth-body:not(.is-otp)>h2,.customer-auth-body:not(.is-otp)>.customer-auth-intro{display:none}
+.customer-auth-body:not(.is-otp):not(.is-recovery)>h2,.customer-auth-body:not(.is-otp):not(.is-recovery)>.customer-auth-intro{display:none}
+.customer-auth-body.is-recovery>h2{margin:0 0 5px;color:#17334b;font-size:20px;letter-spacing:-.45px}
+.customer-auth-body.is-recovery>.customer-auth-intro{margin:0 0 14px;color:#6f8091;font-size:11px;line-height:1.5}
+.customer-auth-body.is-otp>.customer-auth-intro b{color:#203c54;font-weight:600}
+.customer-otp-fieldset{margin-top:0}
+.customer-otp-fieldset.is-invalid .customer-otp-boxes input{border-color:#d84f57!important}
+.customer-otp-resend:not(:disabled){cursor:pointer}
+.customer-otp-resend:not(:disabled):hover{text-decoration:underline}
+.customer-google-gsi{display:flex;justify-content:center;width:100%;min-height:40px}
+.customer-google-gsi.is-disabled{opacity:.6;pointer-events:none}
+.unified-google-section{margin-top:14px}
